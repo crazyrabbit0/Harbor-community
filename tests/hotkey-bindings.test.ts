@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   HOTKEYS,
+  bindingsOverlap,
   effectiveBinding,
   eventToBinding,
   eventToUnshiftedBinding,
@@ -73,4 +74,63 @@ test("the new Shift defaults collide with no live default", () => {
     );
     assert.deepEqual(clashes, [], id);
   }
+});
+
+test("Undo skip and Anime4K on/off sit on Shift and Alt letters", () => {
+  assert.equal(findHotkeyMatch(key("K", { shiftKey: true }), {}, "Player"), "playerUndoSkip");
+  assert.equal(findHotkeyMatch(key("k"), {}, "Player"), "playerSkipSegment");
+  assert.equal(findHotkeyMatch(key("a", { altKey: true }), {}, "Player"), "playerAnime4kOn");
+  assert.equal(findHotkeyMatch(key("A", { shiftKey: true }), {}, "Player"), "playerAnime4kOff");
+  assert.equal(findHotkeyMatch(key("a"), {}, "Player"), "playerAnime4kToggle");
+  assert.equal(findHotkeyMatch(key("1", { ctrlKey: true }), {}, "Player"), null);
+  assert.equal(findHotkeyMatch(key("0", { ctrlKey: true }), {}, "Player"), null);
+});
+
+test("a saved binding keeps working after its default moves", () => {
+  const saved = { playerUndoSkip: "alt+k", playerAnime4kOn: "ctrl+1", playerAnime4kOff: "ctrl+0" };
+  assert.equal(findHotkeyMatch(key("k", { altKey: true }), saved, "Player"), "playerUndoSkip");
+  assert.equal(findHotkeyMatch(key("1", { ctrlKey: true }), saved, "Player"), "playerAnime4kOn");
+  assert.equal(findHotkeyMatch(key("0", { ctrlKey: true }), saved, "Player"), "playerAnime4kOff");
+  assert.equal(findHotkeyMatch(key("K", { shiftKey: true }), saved, "Player"), null);
+});
+
+test("a key the user set wins over a moved default", () => {
+  const overrides = { playerScreenshot: "shift+k", playerStats: "alt+a" };
+  assert.equal(effectiveBinding("playerUndoSkip", overrides), "");
+  assert.equal(effectiveBinding("playerAnime4kOn", overrides), "");
+  assert.equal(
+    findHotkeyMatch(key("K", { shiftKey: true }), overrides, "Player"),
+    "playerScreenshot",
+  );
+  assert.equal(findHotkeyMatch(key("a", { altKey: true }), overrides, "Player"), "playerStats");
+});
+
+test("C saves a clip and no longer also cycles subtitles", () => {
+  assert.equal(effectiveBinding("playerSubtitleCycleAlt", {}), "");
+  assert.equal(findHotkeyMatch(key("c"), {}, "Player"), "playerClipRecord");
+  assert.equal(
+    findHotkeyMatch(
+      key("c"),
+      { playerSubtitleCycleAlt: "c", playerClipRecord: "ctrl+c" },
+      "Player",
+    ),
+    "playerSubtitleCycleAlt",
+  );
+});
+
+test("no two live defaults share a key press", () => {
+  const live = HOTKEYS.filter((h) => h.defaultBinding);
+  const clashes: string[] = [];
+  for (const [i, a] of live.entries()) {
+    for (const b of live.slice(i + 1)) {
+      if (!sharesKeys(a.scope, b.scope)) continue;
+      // Room keys are off while the player is open, so they never meet a Player key.
+      const room = (h: typeof a) => h.id.startsWith("globalRoom");
+      if ((room(a) && b.scope === "Player") || (room(b) && a.scope === "Player")) continue;
+      if (bindingsOverlap(a.id, a.defaultBinding, b.id, b.defaultBinding)) {
+        clashes.push(`${a.id} / ${b.id}`);
+      }
+    }
+  }
+  assert.deepEqual(clashes, []);
 });

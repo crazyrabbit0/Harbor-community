@@ -63,7 +63,7 @@ function harness(position: { at: number }, settings: Record<string, unknown>) {
     },
     { window, setTimeout: () => 0, clearTimeout() {} },
   );
-  const press = (key: string, altKey = false) => {
+  const press = (key: string, shiftKey = false) => {
     (globalThis as any).document = document;
     try {
       for (const fn of listeners) {
@@ -71,8 +71,8 @@ function harness(position: { at: number }, settings: Record<string, unknown>) {
           key,
           code: `Key${key.toUpperCase()}`,
           ctrlKey: false,
-          shiftKey: false,
-          altKey,
+          shiftKey,
+          altKey: false,
           metaKey: false,
           repeat: false,
           isComposing: false,

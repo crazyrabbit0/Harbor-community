@@ -1313,7 +1313,8 @@ function Shell({ onReady }: { onReady?: () => void }) {
       const matchesReset =
         globalMatch === "globalUiScaleReset" || (!uiScaleResetCustom && isDefaultUiScaleReset(e));
       if (!matchesUp && !matchesDown && !matchesReset) return;
-      if (player && matchesReset) return;
+      // Inside the player a player key bound to the same press (such as Ctrl+0) keeps it.
+      if (player && matchesReset && findHotkeyMatch(e, overrides, "Player")) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;

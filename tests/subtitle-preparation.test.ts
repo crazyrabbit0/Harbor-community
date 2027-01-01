@@ -397,7 +397,11 @@ test("a failed download keeps its cause for the player log without the address",
 });
 
 test("a refused download does not name the server in the player log", () => {
-  for (const message of ["blocked non-public target", "public target DNS failed"]) {
+  for (const message of [
+    "blocked non-public target",
+    "public target DNS failed",
+    "Blocked tracker request",
+  ]) {
     const detail = subtitleFailureDetail(new Error(`${message}: nas.home.example`));
     assert.equal(detail, `unknown: ${message}: [host]`);
   }

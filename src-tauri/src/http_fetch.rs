@@ -213,9 +213,17 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// The IPv4 address behind a `64:ff9b::/96` one, which an IPv6-only network gives for a host without IPv6.
+fn nat64_ipv4(ip: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    let [0x64, 0xff9b, 0, 0, 0, 0, high, low] = ip.segments() else {
+        return None;
+    };
+    Some(std::net::Ipv4Addr::from((u32::from(high) << 16) | u32::from(low)))
+}
+
 fn is_public_network_ip(ip: IpAddr) -> bool {
     let ip = match ip {
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped().or_else(|| nat64_ipv4(v6)) {
             Some(v4) => IpAddr::V4(v4),
             None => IpAddr::V6(v6),
         },
@@ -2107,11 +2115,20 @@ mod tests {
             "2001:db8::1",
             "2002:0a00:0001::1",
             "::ffff:127.0.0.1",
+            "64:ff9b::10.0.0.1",
+            "64:ff9b::127.0.0.1",
+            "64:ff9b:1::8.8.8.8",
         ] {
             let ip: std::net::IpAddr = value.parse().unwrap();
             assert!(!is_public_network_ip(ip), "{value}");
         }
-        for value in ["1.1.1.1", "8.8.8.8", "192.0.77.2", "2606:4700:4700::1111"] {
+        for value in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "192.0.77.2",
+            "2606:4700:4700::1111",
+            "64:ff9b::8.8.8.8",
+        ] {
             let ip: std::net::IpAddr = value.parse().unwrap();
             assert!(is_public_network_ip(ip), "{value}");
         }

@@ -16,6 +16,7 @@ import * as providerLabel from "../src/lib/subtitles/provider-label";
 import * as fileHints from "../src/lib/subtitles/file-hints";
 import * as streamHints from "../src/lib/subtitles/stream-hints";
 import type { StreamHints } from "../src/lib/subtitles/stream-hints";
+import { subtitleSearchHints } from "../src/lib/subtitles/search-query";
 import * as autoloadRun from "../src/lib/subtitles/autoload-run";
 import { initialPlayerSnapshot, type TrackInfo } from "../src/lib/player/bridge";
 import * as trackSelection from "../src/lib/subtitles/track-selection";
@@ -429,8 +430,10 @@ test("a manual refresh reuses the computed hash instead of hashing the file agai
 test("the manual search gets the file's real name and keeps the labels only for ranking", async () => {
   const f = await fixture({});
   try {
-    await f.render(movie(labels));
-    await f.render(movie(labels), true);
+    const src = movie(labels);
+    const named = { ...src, meta: { ...src.meta, alternateTitles: ["Der Film"] } };
+    await f.render(named);
+    await f.render(named, true);
     const published = f.contexts.filter((ctx): ctx is SubtitleContentContext => ctx != null);
     assert.ok(
       published.some((ctx) => ctx.searchEpisode === undefined && "searchSeason" in ctx),
@@ -438,9 +441,24 @@ test("the manual search gets the file's real name and keeps the labels only for 
     );
     for (const ctx of published) {
       assert.equal(ctx.filename, null, "labels are not a file name");
-      assert.equal(ctx.release, providerLabel.subtitleStreamDescriptor(labels));
+      assert.equal(ctx.release, labels.title);
+      assert.deepEqual(ctx.otherTitles, ["Der Film"]);
       assert.deepEqual([ctx.source, ctx.resolution], [labels.source, labels.resolution]);
       assert.deepEqual([ctx.releaseGroup, ctx.labels], [labels.releaseGroup, labels.title]);
+    }
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("the manual search takes no tracker and no title for the stream's group", async () => {
+  const f = await fixture({});
+  try {
+    for (const line of ["⚙️ RARBG", "⚙️ YTS", "⚙️ TGx", "🌐 Multi-Language"]) {
+      const title = `Show.S03E02.1080p.WEB.h264-ETHEL\n👤 12 💾 1.2 GB\n${line}`;
+      await f.render(movie({ ...labels, title, parsedTitle: "Elite", releaseGroup: "ETHEL" }));
+      const hints = subtitleSearchHints({ title: "Elite" }, latest(f)!);
+      assert.equal(streamHints.streamTagsOf(hints).group, "ETHEL", line);
     }
   } finally {
     await f.dispose();

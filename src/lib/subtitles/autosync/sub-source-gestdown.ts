@@ -21,6 +21,7 @@ type GestSub = {
   hearingImpaired?: boolean;
 };
 
+/** Throws when Gestdown gave no answer, which is not the same as a show it does not know. */
 async function resolveShowId(q: SubSearchQuery, ctx: ProviderCtx): Promise<string | null> {
   const tvdb = (q as { tvdbId?: number | string }).tvdbId;
   const path = tvdb
@@ -29,16 +30,12 @@ async function resolveShowId(q: SubSearchQuery, ctx: ProviderCtx): Promise<strin
       ? `/shows/search/${encodeURIComponent(q.title)}`
       : null;
   if (!path) return null;
-  let res: Response;
-  try {
-    res = await safeFetch(`${BASE}${path}`, {
-      headers: { "User-Agent": ctx.userAgent, Accept: "application/json" },
-    });
-  } catch {
-    return null;
-  }
-  if (!res.ok) return null;
-  const data = (await res.json().catch(() => null)) as {
+  const res = await safeFetch(`${BASE}${path}`, {
+    headers: { "User-Agent": ctx.userAgent, Accept: "application/json" },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Gestdown returned ${res.status}`);
+  const data = (await res.json()) as {
     shows?: Array<{ id?: string }>;
     id?: string;
   } | null;
@@ -57,6 +54,7 @@ export const gestdownSource: SubSource = {
     const idConfirmed = (q as { tvdbId?: unknown }).tvdbId != null;
     const codes = wantedLangs(q);
     const out: SourceSubCandidate[] = [];
+    let unanswered = false;
     for (const code of codes.length ? codes : ["en"]) {
       const url = `${BASE}/subtitles/get/${showId}/${q.season}/${q.episode}/${encodeURIComponent(code)}`;
       let res: Response;
@@ -65,6 +63,7 @@ export const gestdownSource: SubSource = {
           headers: { "User-Agent": ctx.userAgent, Accept: "application/json" },
         });
       } catch {
+        unanswered = true;
         continue;
       }
       if (res.status === 423) return null;
@@ -72,8 +71,10 @@ export const gestdownSource: SubSource = {
         markRateLimited("gestdown", 30);
         return null;
       }
-      if (!res.ok) continue;
-      const data = (await res.json().catch(() => null)) as { matchingSubtitles?: GestSub[] } | null;
+      const data = (res.ok ? await res.json().catch(() => null) : null) as {
+        matchingSubtitles?: GestSub[];
+      } | null;
+      if (!data && res.status !== 404) unanswered = true;
       const rows = Array.isArray(data?.matchingSubtitles)
         ? (data as { matchingSubtitles: GestSub[] }).matchingSubtitles
         : [];
@@ -101,6 +102,6 @@ export const gestdownSource: SubSource = {
         });
       }
     }
-    return out;
+    return unanswered && out.length === 0 ? null : out;
   },
 };

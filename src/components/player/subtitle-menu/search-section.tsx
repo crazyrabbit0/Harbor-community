@@ -154,6 +154,7 @@ export function SearchSection(
     setResults(rows);
   };
   const [loading, setLoading] = useState(false);
+  const [someSilent, setSomeSilent] = useState(false);
   const [hideHI, setHideHI] = useState(restorable?.hideHI ?? false);
   const [forcedOnly, setForcedOnly] = useState(restorable?.forcedOnly ?? false);
   const [sortBySource, setSortBySource] = useState(restorable?.sortBySource ?? false);
@@ -337,6 +338,7 @@ export function SearchSection(
           )
         : found;
       showRows(r);
+      setSomeSilent(!allAnswered);
       const foundNothing = found.length === 0;
       // Without an answer from every source there may still be subtitles, so the next search asks again.
       if ((allAnswered || !foundNothing) && subtitleSearchResultsMayBeCached(scope, r)) {
@@ -396,6 +398,7 @@ export function SearchSection(
       setLoading(false);
       setPendingSources(0);
       showRows(cached);
+      setSomeSilent(false);
       return;
     }
     void (fileDetailsOnly ? refine(target) : run(target));
@@ -663,6 +666,12 @@ export function SearchSection(
         </div>
       )}
 
+      {!filtersOpen && filtered?.length === 0 && results!.length > 0 && (
+        <p className="px-4 py-3 text-[13px] text-ink-muted">
+          {t("{shown} of {total}", { shown: 0, total: results!.length })}
+        </p>
+      )}
+
       {(loading || pendingSources > 0) && (!results || results.length === 0) && (
         <p className="flex items-center gap-2 px-4 py-3 text-[13px] text-ink-muted">
           <Loader2 size={14} className="animate-spin" />
@@ -679,11 +688,15 @@ export function SearchSection(
       )}
       {results !== null && results.length === 0 && !loading && pendingSources === 0 && (
         <p className="px-4 py-3 text-[13px] text-ink-muted">
-          {isVeryNewRelease(props.metaReleaseDate)
-            ? t("Too new. Subtitles haven't been published yet.")
-            : target.type === "series"
-              ? t("No subtitles found. Try another title above, or adjust the season and episode.")
-              : t("No subtitles found. Try another title above.")}
+          {someSilent
+            ? t("No subtitles found, but some sources didn't answer. Try again in a moment.")
+            : isVeryNewRelease(props.metaReleaseDate)
+              ? t("Too new. Subtitles haven't been published yet.")
+              : target.type === "series"
+                ? t(
+                    "No subtitles found. Try another title above, or adjust the season and episode.",
+                  )
+                : t("No subtitles found. Try another title above.")}
         </p>
       )}
       {focusLang && results !== null && (

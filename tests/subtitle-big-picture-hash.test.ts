@@ -786,3 +786,21 @@ test("the TV search joins a providers' number that arrives where the buttons alr
     await p.dispose();
   }
 });
+
+test("a TV search that not every source answered does not call the title empty", async () => {
+  const p = await panel();
+  try {
+    p.calls[0].opts.onUnanswered?.();
+    p.calls[0].resolve([]);
+    await p.flush();
+    assert.match(p.text(), /some sources didn't answer/);
+    assert.doesNotMatch(p.text(), /Try another title/);
+    await p.press("Search");
+    p.calls[1].resolve([]);
+    await p.flush();
+    assert.doesNotMatch(p.text(), /didn't answer/);
+    assert.match(p.text(), /No subtitles found\. Try another title above/);
+  } finally {
+    await p.dispose();
+  }
+});

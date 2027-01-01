@@ -712,6 +712,8 @@ const onlyFor = (part: string, reply: () => Promise<Response>) => (url: string) 
 
 test("a search says so when a source did not answer", async (t) => {
   assert.equal(await unanswered(t, nothing), 0, "an empty reply is an answer");
+  const notFound = () => Promise.resolve(new Response("Not found", { status: 404 }));
+  assert.equal(await unanswered(t, notFound), 0, "some addons say so that they have nothing");
   const failures: Array<() => Promise<Response>> = [
     () => Promise.reject(new Error("offline")),
     () => Promise.resolve(new Response("", { status: 503 })),
@@ -725,6 +727,11 @@ test("a search says so when a source did not answer", async (t) => {
     providers: { addons: false, opensubtitles: false, wyzie: true },
   };
   for (const reply of failures) assert.ok((await unanswered(t, reply, wyzie)) > 0, `${reply}`);
+  const refused = (message: string) => () =>
+    Promise.resolve(Response.json({ code: 400, message }, { status: 400 }));
+  for (const message of ["No subtitles found", "No matching release found"])
+    assert.equal(await unanswered(t, refused(message), wyzie), 0, message);
+  assert.ok((await unanswered(t, refused("Invalid source"), wyzie)) > 0);
   const extra = { userAgent: "Harbor", netAllowed: false, enabled: { podnapisi: true } };
   assert.ok((await unanswered(t, nothing, { extra })) > 0, "a source that is not asked");
 });

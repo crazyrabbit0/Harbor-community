@@ -102,6 +102,7 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
   const [results, setResults] = useState<SubResult[] | null>(null);
   const [pending, setPending] = useState(0);
   const [searching, setSearching] = useState(false);
+  const [someSilent, setSomeSilent] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [addons, setAddons] = useState<Addon[] | null>(null);
   const seq = useRef(0);
@@ -153,6 +154,7 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
         langs: settings.preferredSubLangs ?? [],
         ...playingSubtitleQuery(playing),
       };
+      let silent = false;
       const opts: SearchOptions = {
         ...MANUAL_SUBTITLE_TIMEOUTS,
         providers: {
@@ -170,6 +172,9 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
           subdlApiKey: settings.subdlApiKey || null,
           subsourceApiKey: settings.subsourceApiKey || null,
           enabled: { subdl: enabled.subdl === true, subsource: enabled.subsource === true },
+        },
+        onUnanswered: () => {
+          silent = true;
         },
         onPartial: (partial, still) => {
           if (mine !== seq.current) return;
@@ -195,6 +200,7 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
         } else {
           showRows(found);
         }
+        setSomeSilent(silent);
         setPending(0);
       } finally {
         if (mine === seq.current) setSearching(false);
@@ -417,13 +423,15 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
         <p className={NOTE}>
           {results.length > 0
             ? t("{shown} of {total}", { shown: 0, total: results.length })
-            : isVeryNewRelease(props.metaReleaseDate)
-              ? t("Too new. Subtitles haven't been published yet.")
-              : target.type === "series"
-                ? t(
-                    "No subtitles found. Try another title above, or adjust the season and episode.",
-                  )
-                : t("No subtitles found. Try another title above.")}
+            : someSilent
+              ? t("No subtitles found, but some sources didn't answer. Try again in a moment.")
+              : isVeryNewRelease(props.metaReleaseDate)
+                ? t("Too new. Subtitles haven't been published yet.")
+                : target.type === "series"
+                  ? t(
+                      "No subtitles found. Try another title above, or adjust the season and episode.",
+                    )
+                  : t("No subtitles found. Try another title above.")}
         </p>
       )}
       {flat.slice(0, visibleCount).map(({ lang, r }, i) => {

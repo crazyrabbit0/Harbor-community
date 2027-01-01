@@ -696,6 +696,8 @@ const catalogMO: Record<string, string> = {
   "No subtitles found.": "कोई सबटाइटल नहीं मिला।",
   "No subtitles found. Start anyway, Harbor keeps looking while you watch.":
     "कोई सबटाइटल नहीं मिला। फिर भी शुरू करें। आपके देखते समय Harbor खोज जारी रखेगा।",
+  "No subtitles found, but some sources didn't answer. Try again in a moment.":
+    "कोई सबटाइटल नहीं मिला, लेकिन कुछ स्रोतों से जवाब नहीं आया। थोड़ी देर बाद फिर कोशिश करें।",
   "No subtitles found. Try another title above.": "कोई सबटाइटल नहीं मिला। ऊपर कोई दूसरा शीर्षक आज़माएँ।",
   "No subtitles found. Try another title above, or adjust the season and episode.":
     "कोई सबटाइटल नहीं मिला। ऊपर कोई दूसरा शीर्षक आज़माएँ या सीज़न और एपिसोड बदलें।",

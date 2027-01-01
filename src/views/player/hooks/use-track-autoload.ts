@@ -13,7 +13,7 @@ import type { PlayerBridge, PlayerSnapshot } from "@/lib/player/bridge";
 import { normalizeLang } from "@/lib/subtitles/language";
 import { fetchSubtitlesIntoPlayer } from "@/lib/subtitles/fetch-into-player";
 import { streamHintsOf } from "@/lib/subtitles/stream-hints";
-import { subtitleStreamDescriptor, subtitleStreamFilename } from "@/lib/subtitles/provider-label";
+import { subtitleStreamFilename } from "@/lib/subtitles/provider-label";
 import { subtitleFileQuery } from "@/lib/subtitles/file-hints";
 import { publishSubtitleSearch } from "@/components/player/subtitle-menu/subtitle-search-store";
 import { publishSubtitleContext } from "@/components/player/subtitle-menu/subtitle-context-store";
@@ -312,7 +312,7 @@ export function useTrackAutoload(params: {
       ),
       stremioId: src.meta.id ?? null,
       filename: subtitleStreamFilename(src) ?? null,
-      release: subtitleStreamDescriptor(src.streamRef) ?? null,
+      release: streamHintsOf(src).release ?? null,
       otherTitles: src.meta.alternateTitles ?? null,
       releaseGroup: src.streamRef?.releaseGroup ?? null,
       labels: src.streamRef?.title ?? src.streamRef?.parsedTitle ?? null,
@@ -439,7 +439,7 @@ export function useTrackAutoload(params: {
           candidateIds,
           stremioId: src.meta.id ?? null,
           filename: subtitleStreamFilename(src) ?? null,
-          release: subtitleStreamDescriptor(src.streamRef) ?? null,
+          release: streamHintsOf(src).release ?? null,
           otherTitles: src.meta.alternateTitles ?? null,
           releaseGroup: src.streamRef?.releaseGroup ?? null,
           labels: src.streamRef?.title ?? src.streamRef?.parsedTitle ?? null,

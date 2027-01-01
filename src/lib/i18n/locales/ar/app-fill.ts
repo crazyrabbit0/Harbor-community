@@ -221,6 +221,8 @@ const appFill: Record<string, string> = {
   "Search any show or movie": "ابحث عن أي مسلسل أو فيلم",
   "Current title": "العنوان الحالي",
   "Too new. Subtitles haven't been published yet.": "جديد جدًا. لم تُنشر الترجمات بعد.",
+  "No subtitles found, but some sources didn't answer. Try again in a moment.":
+    "لم يُعثر على ترجمات، لكن بعض المصادر لم تستجب. حاول مرة أخرى بعد قليل.",
   "No subtitles found. Try another title above.": "لم يُعثر على ترجمات. جرّب عنوانًا آخر بالأعلى.",
   "No subtitles found. Try another title above, or adjust the season and episode.":
     "لم يُعثر على ترجمات. جرّب عنوانًا آخر بالأعلى، أو عدّل الموسم والحلقة.",

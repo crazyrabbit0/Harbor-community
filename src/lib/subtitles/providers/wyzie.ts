@@ -3,6 +3,8 @@ import { isKnownLanguage, normalizeLang } from "../language";
 import { safeFetch } from "@/lib/safe-fetch";
 
 const ENDPOINT = "https://sub.wyzie.io/search";
+/** What Wyzie sends with a status of 400 when it has nothing. */
+const NOTHING_FOUND = new Set<unknown>(["No subtitles found", "No matching release found"]);
 
 type RawWyzie = {
   id?: string | number;
@@ -55,7 +57,10 @@ export async function searchWyzie(
   } catch {
     return unanswered();
   }
-  if (!resp.ok) return unanswered();
+  if (!resp.ok) {
+    const reply = (await resp.json().catch(() => null)) as { message?: unknown } | null;
+    return resp.status === 400 && NOTHING_FOUND.has(reply?.message) ? [] : unanswered();
+  }
   let data: unknown;
   try {
     data = await resp.json();

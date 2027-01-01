@@ -19,6 +19,8 @@ export type StreamTags = ReleaseTags & {
   otherTitles?: readonly string[] | null;
   /** The episode counted through all seasons, only where its own season has no episode of that number. */
   absoluteEpisode?: number | null;
+  /** False where the file's own name counts through the show too, so both numbers are equally good. */
+  ownNumberFirst?: boolean;
   /** The episode's number where the providers count the whole show without seasons. */
   seasonlessEpisode?: number | null;
 };
@@ -167,7 +169,7 @@ const COMPAT: Partial<Record<SourceClass, Partial<Record<SourceClass, number>>>>
 
 /** What ends a file name after a dash without being a group. */
 const NO_GROUP =
-  /^(?:(?:WEB|HD|TV|SAT|DVD)?DLRIP|(?:HDTV|TV|SAT|CAM)RIP|[EM]?SUBS?|(?:DVD|BD|WEB)?SCR|SCREENER|SAMPLE|HDCAM|CAM|HDTS|HD(?:MA|HRA)|H?SBS|H?OU|3D|TELESYNC|(?:TRUE)?FRENCH|GERMAN|ITALIAN|SPANISH|RUSSIAN|DUTCH|HINDI|LATINO|VOSTFR|\d+[PI]?|S\d+E\d+|[XH]26[45]|HEVC|AVC|AV1|XVID|DIVX|\d+BIT|HDR\w*|SDR|HLG|DOVI|AAC\d*|E?AC3|DDP?\d*|DTS\w*|TRUEHD|ATMOS|FLAC|OPUS|MP[34]|MKV|AVI|SRT|ASS|SSA|VTT|SUBS?|WEB(?:DL|RIP)?|DL|RIP|HD|HI|RAY|BLURAY|BDRIP|BRRIP|HDRIP|DVD\d?|DVDRIP|HDTV|REMUX|(?:CD|DVD|DISC|PART)\d|PROPER|REPACK|INTERNAL|EXTENDED|UNCUT|UNRATED|THEATRICAL|REMASTERED|IMAX|MULTI|DUAL|AUDIO|VIDEO|DUBBED|SDH|ENG|ENGLISH)$/;
+  /^(?:(?:WEB|HD|TV|SAT|DVD)?DLRIP|(?:HDTV|TV|SAT|CAM)RIP|[EM]?SUBS?|(?:DVD|BD|WEB)?SCR|SCREENER|SAMPLE|HDCAM|CAM|HDTS|HD(?:MA|HRA)|H?SBS|H?OU|3D|TELESYNC|(?:TRUE)?FRENCH|GERMAN|ITALIAN|SPANISH|RUSSIAN|DUTCH|HINDI|LATINO|VOSTFR|\d+[PI]?|\d+X\d+|S\d+E\d+|E\d+|LANGUAGES?|LAT|ITA|FRA|FRE|GER|DEU|SPA|ESP|POR|RUS|JPN|KOR|HIN|TAMIL|TELUGU|KOREAN|JAPANESE|CHINESE|POLISH|TURKISH|[XH]26[45]|HEVC|AVC|AV1|XVID|DIVX|\d+BIT|HDR\w*|SDR|HLG|DOVI|AAC\d*|E?AC3|DDP?\d*|DTS\w*|TRUEHD|ATMOS|FLAC|OPUS|MP[34]|MKV|AVI|SRT|ASS|SSA|VTT|SUBS?|WEB(?:DL|RIP)?|DL|RIP|HD|HI|RAY|BLURAY|BDRIP|BRRIP|HDRIP|DVD\d?|DVDRIP|HDTV|REMUX|(?:CD|DVD|DISC|PART)\d|PROPER|REPACK|INTERNAL|EXTENDED|UNCUT|UNRATED|THEATRICAL|REMASTERED|IMAX|MULTI|DUAL|AUDIO|VIDEO|DUBBED|SDH|ENG|ENGLISH)$/;
 
 /** Sites that put their name into the releases of others, with the end of their address. */
 const UPLOADER = /^(?:EZTVX?(?:[A-Z]{2})?|TGX|RARTV|RARBG(?:TO|COM))$/;
@@ -181,8 +183,9 @@ export function groupOf(name: string | null | undefined): string | null {
 }
 
 const EPISODE_MARK = /(?:^|[^a-z0-9])(?:s\d{1,2}[ ._-]*e\d{1,4}|\d{1,2}x\d{1,3})(?!\d)/i;
-const FIRST_TAG =
-  /\b(?:(?:19|20)\d\d|\d{3,4}[pi]|4k|uhd|web(?:-?(?:dl|rip))?|blu-?ray|b[dr]-?rip|hdtv|dvd(?:-?rip)?|remux|[xh][. ]?26[45]|hevc|xvid)\b/i;
+const TAG =
+  /(?<![a-z0-9])(?:\d{3,4}[pi]|4k|uhd|web(?:-?(?:dl|rip))?|blu-?ray|b[dr]-?rip|hdtv|dvd(?:-?rip)?|remux|[xh][. ]?26[45]|hevc|xvid)(?![a-z0-9])/i;
+const FIRST_TAG = new RegExp(`(?<![a-z0-9])(?:19|20)\\d\\d(?![a-z0-9])|${TAG.source}`, "i");
 
 /** A file name from its first tag on. Before it, a listed group can also be a word of the episode's title. */
 function tagsPart(text: string): string | null {
@@ -195,21 +198,30 @@ function tagsPart(text: string): string | null {
 const AFTER_GROUP =
   /(-[a-z0-9]{2,20})((?:[\s._]*\[[^\]\s]{2,30}\]|[\s._]+(?:eztv|tgx|rarbg)(?![a-z0-9])|-(?:obfuscated|scrambled|sample|postbot|xpost|nzbgeek|buymore|asrequested|whiterev|rakuv[a-z0-9]*))+)(?=(?:\.[a-z0-9]{2,4})?\s*$)/i;
 
+/** Long enough for a group and what follows it. A whole text could be made to take long. */
+const NAME_END = 200;
+
 /** The name without what uploaders put behind its group: "-ETHEL[eztv.re]", "-ETHEL EZTV", "-ETHEL-Obfuscated". */
 function withoutUploader(text: string): string {
-  const found = AFTER_GROUP.exec(text);
-  if (!found || !FIRST_TAG.test(text.slice(0, found.index))) return text;
-  const end = found.index + found[1].length;
+  const from = Math.max(0, text.length - NAME_END);
+  const found = AFTER_GROUP.exec(text.slice(from));
+  if (!found || !FIRST_TAG.test(text.slice(0, from + found.index))) return text;
+  const end = from + found.index + found[1].length;
   return text.slice(0, end) + text.slice(end + found[2].length);
 }
 
 export function detectGroup(text: string | null | undefined): string | null {
   if (!text) return null;
   const name = withoutUploader(text);
+  const tags = tagsPart(name)?.toUpperCase();
+  // Whoever posts a release again can put a name behind its group: "-NTb-GEROV", "-NTb.DUAL-Tars".
+  const dashed = [...(tags ?? "").matchAll(/-([A-Z0-9]{2,20})(?![A-Z0-9])/g)]
+    .map((found) => groupOf(found[1]))
+    .find((group) => group && KNOWN_GROUPS.some((known) => known.group === group));
+  if (dashed) return dashed;
   // After a dot stand languages, parts and episode titles far more often than an unlisted group.
   const last = groupOf(name.match(/-([A-Za-z0-9]{3,20})(?:\.[a-z0-9]{2,4})?\s*$/)?.[1]);
   if (last) return last;
-  const tags = tagsPart(name)?.toUpperCase();
   if (!tags) return null;
   const listed = KNOWN_GROUPS.find(({ group, pattern }) => groupOf(group) && pattern.test(tags));
   return listed?.group ?? null;
@@ -217,8 +229,11 @@ export function detectGroup(text: string | null | undefined): string | null {
 
 /** The group a stream's labels name. They also name trackers, so only a line that reads like a release counts. */
 export function groupInLabels(labels: string): string | null {
-  for (const line of labels.split("\n")) {
-    const group = detectGroup(line);
+  const isFile = (line: string) => /\.(?:mkv|mp4|m4v|avi|webm|m2ts|ts)\s*$/i.test(line);
+  // A pack's stream names the pack first and then the playing file.
+  const lines = labels.split("\n").sort((a, b) => Number(isFile(b)) - Number(isFile(a)));
+  for (const line of lines) {
+    const group = TAG.test(line) ? detectGroup(line) : null;
     if (group) return group;
   }
   return null;
@@ -360,13 +375,13 @@ function sourceRank(want: SourceClass | null, got: SourceClass | null): 1 | 2 | 
 }
 
 /** The number in a fansub name such as "[Group] One Piece - 1000v2 [720p]". */
-function numberAfterDash(text: string): number | null {
+export function numberAfterDash(text: string): number | null {
   const found = /(?:^|[\s_.])-[\s_.]*(\d{1,4})(?:v\d)?(?=[\s_.([]|$)/i.exec(text);
   return found ? Number(found[1]) : null;
 }
 
-/** More than the same release group counts, since a number counted through the show can also be a wrong guess. */
-const OWN_NUMBER_FIRST = 130;
+/** Less than any fitting subtitle with the season's own number gets. */
+const COUNTED_AT_MOST = 20;
 
 /** `subText` can be several texts about one subtitle, each of which may name the title. */
 export function releaseAffinity(
@@ -386,6 +401,8 @@ export function releaseAffinity(
   const matchSourceRank = groupMatch && !sub.source ? 3 : sourceRank(stream.source, sub.source);
   let incompatible = false;
   let episodeMatch = false;
+  // A number counted through the show can also be a wrong guess.
+  let countedOnly = false;
   let editionMatch = false;
 
   if (
@@ -402,7 +419,7 @@ export function releaseAffinity(
       (season === stream.season && covers(stream.episode));
     if (ownNumber || (season === stream.season && covers(stream.absoluteEpisode))) {
       score += 80;
-      if (ownNumber && stream.absoluteEpisode != null) score += OWN_NUMBER_FIRST;
+      countedOnly = !ownNumber && stream.ownNumberFirst !== false;
       episodeMatch = true;
       reasons.push(`S${stream.season}E${stream.episode} matches`);
     } else {
@@ -493,6 +510,10 @@ export function releaseAffinity(
   }
   if (stream.repack === sub.repack && stream.repack) score += 4;
 
+  if (countedOnly && !incompatible) {
+    score = Math.min(score, COUNTED_AT_MOST);
+    return { score, reasons, sourceRank: 1, confidence: "low" };
+  }
   const corroboratedSource = matchSourceRank === 3 && (episodeMatch || editionMatch);
   const confidence: Exclude<SubtitleMatchConfidence, "exact"> = incompatible
     ? "incompatible"

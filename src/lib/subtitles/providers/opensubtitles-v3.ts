@@ -47,7 +47,7 @@ async function callEndpoint(
     const res = await safeFetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) {
       dwarn(`[opensubtitles-v3] endpoint returned ${res.status}`);
-      onUnanswered?.();
+      if (res.status !== 404) onUnanswered?.();
       return [];
     }
     const data = (await res.json()) as { subtitles?: RawSub[] };

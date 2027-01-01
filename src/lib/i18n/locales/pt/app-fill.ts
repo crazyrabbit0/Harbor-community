@@ -133,6 +133,8 @@ const appFill: Record<string, string> = {
   "Current title": "Título atual",
   "Too new. Subtitles haven't been published yet.":
     "Muito recente. As legendas ainda não foram publicadas.",
+  "No subtitles found, but some sources didn't answer. Try again in a moment.":
+    "Nenhuma legenda encontrada, mas algumas fontes não responderam. Tente novamente em instantes.",
   "No subtitles found. Try another title above.":
     "Nenhuma legenda encontrada. Tente outro título acima.",
   "No subtitles found. Try another title above, or adjust the season and episode.":

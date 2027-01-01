@@ -110,7 +110,8 @@ async function fetchAddonSubtitles(
   const res = await doFetch(url, { headers: { Accept: "application/json" } });
   if (!res.ok) {
     dlog(`[addons] ${addonName} returned ${res.status}`);
-    onUnanswered?.();
+    // "Not found" is how some addons say that they have nothing.
+    if (res.status !== 404) onUnanswered?.();
     return [];
   }
   const data = (await res.json()) as { subtitles?: RawAddonSub[] };

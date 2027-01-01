@@ -4,6 +4,7 @@ import {
   detectSource,
   groupInLabels,
   groupOf,
+  numberAfterDash,
   parseRelease,
   withoutTitle,
   type StreamTags,
@@ -64,6 +65,7 @@ export function streamTagsOf(hints: StreamHints): StreamTags {
   // A number without a season counts through the show, so it never goes with the season of a file name.
   const seasonless = hints.season == null ? (hints.episode ?? null) : null;
   const episode = seasonless == null ? hints.episode : null;
+  const numberInName = parsed.episode ?? numberAfterDash(release);
   return {
     ...parsed,
     group: isLabel ? (groupInLabels(release) ?? stated) : (parsed.group ?? stated),
@@ -71,6 +73,7 @@ export function streamTagsOf(hints: StreamHints): StreamTags {
     title: hints.title,
     otherTitles: hints.otherTitles,
     absoluteEpisode: hints.absoluteEpisode,
+    ownNumberFirst: numberInName == null || numberInName !== hints.absoluteEpisode,
     // The release name is more specific than the addon's broad source badge.
     // For example, a stream may be labelled "BluRay" while its release name
     // identifies it as a REMUX. Do not discard that stronger timing evidence.

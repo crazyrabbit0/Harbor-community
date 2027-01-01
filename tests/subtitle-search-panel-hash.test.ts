@@ -1041,6 +1041,12 @@ test("the list learns of a release group that the stream's labels name", async (
     await React.act(async () => contextStore.publishSubtitleContext(titled));
     await p.flush();
     assert.equal((listHints as { labels?: string }).labels, "Movie BluRay");
+    p.calls.at(-1)!.resolve([row("c")]);
+    await p.flush();
+    const renamed = { ...titled, otherTitles: ["Der Film"] };
+    await React.act(async () => contextStore.publishSubtitleContext(renamed));
+    await p.flush();
+    assert.deepEqual((listHints as { otherTitles?: string[] }).otherTitles, ["Der Film"]);
   } finally {
     await p.dispose();
   }
@@ -1071,6 +1077,46 @@ test("a title without subtitles is not asked for again within a minute", async (
     t.mock.timers.tick(60_000);
     assert.equal(await look("Nothing"), 1);
     assert.equal(await look("Something"), 0, "rows are kept longer");
+  } finally {
+    await p.dispose();
+  }
+});
+
+test("a search that not every source answered does not call the title empty", async () => {
+  const p = await panel({ metaImdbId: "tt4242", metaTitle: "Unanswered" });
+  const text = () => document.body.textContent ?? "";
+  try {
+    p.calls[0].opts.onUnanswered?.();
+    p.calls[0].resolve([]);
+    await p.flush();
+    assert.match(text(), /some sources didn't answer/);
+    assert.doesNotMatch(text(), /Try another title/);
+    await p.pressSearch();
+    p.calls[1].resolve([]);
+    await p.flush();
+    assert.doesNotMatch(text(), /didn't answer/);
+    assert.match(text(), /No subtitles found\. Try another title above/);
+  } finally {
+    await p.dispose();
+  }
+});
+
+test("rows that only a filter hides are counted while the filters are folded away", async () => {
+  const p = await panel({ metaImdbId: "tt4343", metaTitle: "Folded", season: 1, episode: 1 });
+  const press = async (selector: string) => {
+    const button = document.querySelector<HTMLButtonElement>(selector);
+    await React.act(async () => button!.click());
+  };
+  try {
+    p.calls[0].resolve([row("a")]);
+    await p.flush();
+    await press("[data-chip='Forced only']");
+    await press("[aria-label='Toggle filters']");
+    assert.deepEqual(p.shown(), []);
+    assert.match(document.body.textContent ?? "", /\{shown\} of \{total\}/);
+    await press("[aria-label='Toggle filters']");
+    await press("[data-chip='Forced only']");
+    assert.deepEqual(p.shown(), ["a"]);
   } finally {
     await p.dispose();
   }

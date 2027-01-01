@@ -132,6 +132,8 @@ const appFill: Record<string, string> = {
   "Current title": "Tiêu đề hiện tại",
   "Too new. Subtitles haven't been published yet.":
     "Nội dung còn quá mới. Phụ đề chưa được phát hành.",
+  "No subtitles found, but some sources didn't answer. Try again in a moment.":
+    "Không tìm thấy phụ đề, nhưng một số nguồn không phản hồi. Hãy thử lại sau giây lát.",
   "No subtitles found. Try another title above.":
     "Không tìm thấy phụ đề. Hãy thử tiêu đề khác ở trên.",
   "No subtitles found. Try another title above, or adjust the season and episode.":

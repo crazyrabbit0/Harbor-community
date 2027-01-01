@@ -370,6 +370,8 @@ const appFill: Record<string, string> = {
   "No subtitles": "Aucun sous-titre",
   "No subtitles found. Start anyway, Harbor keeps looking while you watch.":
     "Aucun sous-titre trouvé. Lancez quand même la lecture, Harbor continue à chercher pendant que vous regardez.",
+  "No subtitles found, but some sources didn't answer. Try again in a moment.":
+    "Aucun sous-titre trouvé, mais certaines sources n’ont pas répondu. Réessayez dans un instant.",
   "No subtitles found. Try another title above.":
     "Aucun sous-titre trouvé. Essayez un autre titre ci-dessus.",
   "No subtitles found. Try another title above, or adjust the season and episode.":

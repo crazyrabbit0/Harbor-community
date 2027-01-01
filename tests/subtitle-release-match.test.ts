@@ -456,6 +456,19 @@ test("the season's own number goes before the one counted through the show", () 
   const both = { ...hints, absoluteEpisode: 22 };
   assert.deepEqual(rankSubtitleCandidates([counted, literal], ["en"], both), [literal, counted]);
   assert.notEqual(streamMatchDetail(counted, both).confidence, "incompatible");
+  const plain = { ...both, release: "Show.S02E02.1080p-GRP.mkv" };
+  const bare = found("Show.S02E02-OTHER");
+  assert.deepEqual(
+    [counted, bare].sort((a, b) => compareSubtitleMatch(a, b, plain)),
+    [bare, counted],
+    "the group and source of the counted one do not lift it over the season's own",
+  );
+  assert.deepEqual(rankSubtitleCandidates([counted, bare], ["en"], plain), [bare, counted]);
+  for (const release of ["Show.S02E22.720p.WEB-GRP.mkv", "[GRP] Show - 22 [720p].mkv"]) {
+    const counts = { ...both, release, releaseGroup: "GRP" };
+    const ranked = rankSubtitleCandidates([literal, counted], ["en"], counts);
+    assert.deepEqual(ranked, [counted, literal], `${release} counts through the show itself`);
+  }
   const percent = streamMatchDetail(literal, hints).score;
   assert.equal(percent, 80 + 45 + 8, "nothing changes where no count through the show is known");
 });
@@ -491,4 +504,71 @@ test("names made to hold up the search are read quickly", () => {
   ])
     streamTagsOf({ release: `1080p ${release}!` });
   assert.ok(performance.now() - started < 1_000);
+});
+
+test("a re-poster's name behind a listed group is not the group", () => {
+  const groupOfFile = (release: string) => streamTagsOf({ release }).group;
+  for (const poster of ["GEROV", "4Planet", "Chamele0n"]) {
+    const name = `Show.S01E01.1080p.WEB.h264-NTb-${poster}`;
+    assert.equal(groupOfFile(name), "NTB", poster);
+    assert.equal(groupOfFile(`${name}.mkv`), "NTB", poster);
+  }
+  for (const [end, group] of [
+    ["FLUX-RGB", "FLUX"],
+    ["TEPES-SUBITA", "TEPES"],
+    ["NTb.DUAL-Tars", "NTB"],
+    ["EVO-RARBG", "EVO"],
+    ["RARBG", "RARBG"],
+  ])
+    assert.equal(groupOfFile(`Film.2024.1080p.WEB-DL.H.264-${end}.mkv`), group, end);
+  assert.equal(groupOfFile("Film.BrRip-AVI-720X360[CBCS][h33t].avi"), null);
+  assert.equal(groupOfFile("The.Elite-Joy-Film.2020.1080p.WEB-GRP.mkv"), "GRP");
+  assert.equal(groupOfFile("Ocean-Joy-Ride.mkv"), "RIDE", "no tag stands before the listed name");
+});
+
+test("only a line that reads like a release gives a stream its group", () => {
+  for (const line of [
+    "🌐 Multi-Language",
+    "ENG-ITA",
+    "Audio: Hindi-Tamil",
+    "⚙️ Jackett-TorrentLeech",
+    "👤 2041 ⚙️ RARBG",
+    "1080p ENG-ITA",
+    "1080p Multi-Language",
+  ]) {
+    const title = `Show S01E02\n${line}`;
+    const stated = { release: title, labels: title, releaseGroup: "ETHEL" };
+    assert.equal(streamTagsOf(stated).group, "ETHEL", line);
+  }
+  for (const title of [
+    "Show S01E01-E08\nShow.S01E02.1080p.WEB.x265-ETHEL.mkv",
+    "Show S01 1080p E01-E08\nShow.S01E02.1080p.WEB.x265-ETHEL.mkv",
+    "Show S01 Dual-Lat\nShow.S01E02.1080p.WEB.x265-ETHEL.mkv",
+    "Show.S01.1080p.WEB.H264-MIXED[TGx]\nShow.S01E02.1080p.WEB.H264-ETHEL.mkv",
+  ])
+    assert.equal(streamTagsOf({ release: title, labels: title }).group, "ETHEL", title);
+  const named = "Show\nShow.S01E02.1080p.WEB.h264-ETHEL\n⚙️ RARBG";
+  assert.equal(streamTagsOf({ release: named, labels: named }).group, "ETHEL");
+});
+
+test("names of the hard kind give the group or none", () => {
+  for (const [release, group] of [
+    ["1 TH_MTRX_1999_UHD-BDRip_HDR_BT2020_x265_2160P -BLUEBIRD.mkv", "BLUEBIRD"],
+    ["Ocean-Ride[2].mkv", null],
+    ["Show.2019.S03E02.Joy.1080p.WEB.h264.mkv", null],
+    ["Show.S03E02.1080p.WEB.h264 [EZTV].mkv", null],
+    ["Show.S03E02.1080p.WEB.h264-EZTVx.mkv", null],
+    ["Show.S03E02.1080p.WEB.h264-RARTV.mkv", null],
+  ] as const) {
+    assert.equal(streamTagsOf({ release, labels: release }).group, group, release);
+    assert.equal(streamTagsOf({ release }).group, group, release);
+  }
+});
+
+test("only the first other titles are looked for", () => {
+  const otherTitles = [...Array.from({ length: 8 }, (_, i) => `Other Title ${i}`), "Charlotte Web"];
+  const release = "Charlotte.Web.2006.720p.x264-GRP.mkv";
+  assert.equal(streamTagsOf({ title: "Film", otherTitles, release }).source, "webdl");
+  const sooner = otherTitles.slice(1);
+  assert.equal(streamTagsOf({ title: "Film", otherTitles: sooner, release }).source, null);
 });

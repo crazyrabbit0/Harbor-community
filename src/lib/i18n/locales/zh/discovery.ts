@@ -194,6 +194,8 @@ const discovery: Record<string, string> = {
   "Open {title}": "打开 {title}",
   "Search any show or movie": "搜索任意剧集或电影",
   "Current title": "当前作品",
+  "No subtitles found, but some sources didn't answer. Try again in a moment.":
+    "未找到字幕，但部分来源没有响应。请稍后重试。",
   "No subtitles found. Try another title above.": "未找到字幕。请尝试上方的其他作品。",
   "No subtitles found. Try another title above, or adjust the season and episode.":
     "未找到字幕。请尝试上方的其他作品，或调整季数和集数。",

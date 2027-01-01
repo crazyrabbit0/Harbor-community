@@ -255,6 +255,12 @@ test("a server address that cannot be read is not copied as it is", () => {
   assert.equal(serverUrlForReport(""), null);
 });
 
+test("this PC counts as local in the report", () => {
+  for (const host of ["localhost", "harbor.localhost", "LOCALHOST"])
+    assert.equal(serverUrlForReport(`http://${host}:11470`), "http://<local>:11470", host);
+  assert.equal(serverUrlForReport("http://localhost.example.com"), "http://<public>");
+});
+
 test("a server address in the report says how it is reached, not where", () => {
   for (const [address, reported] of [
     ["nas:11470", "http://<local>:11470"],

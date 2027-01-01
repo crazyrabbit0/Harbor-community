@@ -52,7 +52,8 @@ export function serverUrlForReport(raw: string): string | null {
     // A mistyped address can hold its login in any part, which an "@" outside the login's place shows.
     if (raw.trim().replace(LOGIN_RX, "").includes("@")) return "invalid address";
     const { protocol, hostname, port, pathname } = new URL(normalizeServerUrl(raw));
-    const host = PRIVATE_HOST.test(hostname) ? "<local>" : publicHostForReport(hostname);
+    const local = PRIVATE_HOST.test(hostname) || /(?:^|\.)localhost$/.test(hostname);
+    const host = local ? "<local>" : publicHostForReport(hostname);
     return `${protocol}//${host}${port && `:${port}`}${pathname === "/" ? "" : "/[REDACTED]"}`;
   } catch {
     return "invalid address";

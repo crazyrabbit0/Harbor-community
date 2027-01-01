@@ -115,3 +115,10 @@ test("manual subtitle cache entries expire and reject legacy auth-bearing data",
     null,
   );
 });
+
+test("an answer without rows is kept for a minute only", () => {
+  const entry = { results: [result], createdAt: 0, foundNothing: true };
+  assert.deepEqual(readSubtitleSearchCacheEntry(entry, 59_999), [result]);
+  assert.equal(readSubtitleSearchCacheEntry(entry, 60_000), null);
+  assert.deepEqual(readSubtitleSearchCacheEntry({ ...entry, results: [] }, 1), []);
+});

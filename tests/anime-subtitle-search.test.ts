@@ -124,6 +124,7 @@ test("a search ranks its rows by the file's release and the episode numbers prov
     }),
     {
       title: "One Piece",
+      otherTitles: null,
       release: "One Piece.mkv",
       releaseGroup: null,
       labels: null,
@@ -136,6 +137,7 @@ test("a search ranks its rows by the file's release and the episode numbers prov
   );
   assert.deepEqual(subtitleSearchHints({ title: "Charlotte's Web" }, null), {
     title: "Charlotte's Web",
+    otherTitles: null,
     release: null,
     releaseGroup: null,
     labels: null,

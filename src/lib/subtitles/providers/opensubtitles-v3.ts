@@ -40,12 +40,14 @@ async function callEndpoint(
   type: string,
   id: string,
   extra: string,
+  onUnanswered?: () => void,
 ): Promise<RawSub[]> {
   const url = `${base}/subtitles/${type}/${id}${extra}.json`;
   try {
     const res = await safeFetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) {
       dwarn(`[opensubtitles-v3] endpoint returned ${res.status}`);
+      onUnanswered?.();
       return [];
     }
     const data = (await res.json()) as { subtitles?: RawSub[] };
@@ -54,6 +56,7 @@ async function callEndpoint(
     return list;
   } catch {
     dwarn("[opensubtitles-v3] endpoint fetch failed");
+    onUnanswered?.();
     return [];
   }
 }
@@ -65,17 +68,23 @@ async function callTarget(
   hashTail: string,
   plainFallback: boolean,
   deadline: number,
+  onUnanswered?: () => void,
 ): Promise<RawSub[]> {
-  if (!hashTail) return callEndpoint(base, type, id, "");
-  const hashed = callEndpoint(base, type, id, hashTail);
+  if (!hashTail) return callEndpoint(base, type, id, "", onUnanswered);
+  const hashed = callEndpoint(base, type, id, hashTail, onUnanswered);
   if (!plainFallback) return hashed;
   // A hash can narrow the reply to another, shorter list, so the plain rows always follow the hash's own.
-  const plain = callEndpoint(base, type, id, "");
+  const plain = callEndpoint(base, type, id, "", onUnanswered);
   const left = () => Math.max(0, deadline - Date.now());
-  const rest = await withSubtitleTimeout(plain, left(), []);
+  const inTime = async (rows: Promise<RawSub[]>, ms: number) => {
+    const answer = await withSubtitleTimeout<RawSub[] | null>(rows, ms, null);
+    if (!answer) onUnanswered?.();
+    return answer ?? [];
+  };
+  const rest = await inTime(plain, left());
   // Only the hash's reply is on a short grace, which ends before the search's deadline drops the rows already in.
   const grace = rest.length > 0 ? Math.min(HINTED_GRACE_MS, left()) : left();
-  const matched = await withSubtitleTimeout(hashed, grace, []);
+  const matched = await inTime(hashed, grace);
   return [...matched, ...rest];
 }
 
@@ -83,6 +92,7 @@ export async function searchOpenSubtitlesV3(
   q: SubSearchQuery,
   plainFallback = true,
   timeoutMs = SUBTITLE_PROVIDER_TIMEOUT_MS,
+  onUnanswered?: () => void,
 ): Promise<SubResult[]> {
   const deadline = Date.now() + timeoutMs - 250;
   if (!q.imdbId) {
@@ -97,7 +107,9 @@ export async function searchOpenSubtitlesV3(
 
   const results = await Promise.all(
     ENDPOINTS.flatMap((base) =>
-      targets.map((t) => callTarget(base, t.type, t.id, hashTail, plainFallback, deadline)),
+      targets.map((t) =>
+        callTarget(base, t.type, t.id, hashTail, plainFallback, deadline, onUnanswered),
+      ),
     ),
   );
   const seen = new Set<string>();

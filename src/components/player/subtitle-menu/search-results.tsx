@@ -259,7 +259,9 @@ function ResultRow({
     result.title ||
     lang;
   const providerName = providerLabel(result);
-  const releaseTags = parseRelease(withoutTitle(result.release || primaryName, streamHints?.title));
+  const releaseTags = parseRelease(
+    withoutTitle(result.release || primaryName, streamHints?.title, streamHints?.otherTitles),
+  );
   const quality = [
     releaseTags.resolution,
     releaseTags.source?.toUpperCase(),

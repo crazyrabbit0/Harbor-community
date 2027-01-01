@@ -350,7 +350,7 @@ test("the search cache keeps only the last searches", async () => {
   }
 });
 
-test("a title that had no subtitles is asked for again", async () => {
+test("a title that got no answer from a source is asked for again", async () => {
   contextStore.publishSubtitleContext(playing);
   const p = await panel();
   try {
@@ -362,6 +362,7 @@ test("a title that had no subtitles is asked for again", async () => {
       const before = p.calls.length;
       await p.searchFor(title);
       assert.equal(p.calls.length, before + 1);
+      p.calls[before].opts.onUnanswered?.();
       p.calls[before].resolve([...found]);
       await p.flush();
     }
@@ -371,7 +372,7 @@ test("a title that had no subtitles is asked for again", async () => {
   }
 });
 
-test("a search with the hash that found nothing is repeated when its video plays again", async () => {
+test("a search with the hash that got no answer is repeated when its video plays again", async () => {
   contextStore.publishSubtitleContext(playing);
   const p = await panel();
   const play = async (context: typeof playing | typeof hashed) => {
@@ -382,6 +383,7 @@ test("a search with the hash that found nothing is repeated when its video plays
     p.calls[0].resolve([row("a")]);
     await p.flush();
     await play(hashed);
+    p.calls[1].opts.onUnanswered?.();
     p.calls[1].resolve([]);
     await p.flush();
     assert.deepEqual(p.shown(), ["a"]);
@@ -528,6 +530,7 @@ test("the list puts the playing file's release before a popular one for another 
     const release = "Movie.2024.1080p.WEB-DL-GROUP.mkv";
     assert.deepEqual(p.calls[0].opts.streamHints, {
       title: "Movie",
+      otherTitles: null,
       release,
       releaseGroup: null,
       labels: null,
@@ -1038,6 +1041,36 @@ test("the list learns of a release group that the stream's labels name", async (
     await React.act(async () => contextStore.publishSubtitleContext(titled));
     await p.flush();
     assert.equal((listHints as { labels?: string }).labels, "Movie BluRay");
+  } finally {
+    await p.dispose();
+  }
+});
+
+test("a title without subtitles is not asked for again within a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  contextStore.publishSubtitleContext(playing);
+  const p = await panel();
+  try {
+    const look = async (title: string, rows: SubResult[] = []) => {
+      const before = p.calls.length;
+      await p.searchFor(title);
+      for (const call of p.calls.slice(before)) call.resolve(rows);
+      await p.flush();
+      return p.calls.length - before;
+    };
+    await look("Nothing");
+    await look("Something", [row("a")]);
+    t.mock.timers.tick(59_000);
+    assert.equal(await look("Nothing"), 0);
+    assert.match(document.body.textContent ?? "", /No subtitles found/);
+    await p.pressSearch();
+    assert.equal(p.calls.length, 4, "the button always asks");
+    p.calls[3].resolve([]);
+    await p.flush();
+    await look("Another", [row("b")]);
+    t.mock.timers.tick(60_000);
+    assert.equal(await look("Nothing"), 1);
+    assert.equal(await look("Something"), 0, "rows are kept longer");
   } finally {
     await p.dispose();
   }

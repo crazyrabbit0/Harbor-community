@@ -340,3 +340,155 @@ test("a confirmed episode still goes before one that only names its season", () 
   const confirmed = found("Show", { id: "confirmed", episode: 2, episodeConfirmed: true });
   assert.deepEqual(rankSubtitleCandidates([named, confirmed], ["en"], hints), [confirmed, named]);
 });
+
+const EPISODE = "Show.S03E02.1080p.WEB.h264";
+const firstOf = (rows: SubResult[], hints: object) =>
+  rankSubtitleCandidates(rows, ["en"], hints)[0]?.release;
+
+test("the uploader's tag behind the group is not the release group", () => {
+  const ends = ["[TGx].mkv", "[eztv.re].mkv", " [eztvx.to].mkv", "[rarbg].mkv", " EZTV", "[TGx]"];
+  for (const group of ["EDITH", "NTb", "ETHEL", "CtrlHD"])
+    for (const end of ends) {
+      const release = `${EPISODE}-${group}${end}`;
+      assert.equal(streamTagsOf({ release }).group, group.toUpperCase(), release);
+      const tag = end.replace(".mkv", "");
+      const other = found(`${EPISODE}-OTHERGRP${tag}`, { downloads: 9000 });
+      const own = found(`${EPISODE}-${group}`);
+      const hints = { title: "Show", season: 3, episode: 2, release };
+      assert.equal(firstOf([other, own], hints), own.release, release);
+    }
+});
+
+test("a tracker named in the stream's labels is not the release group", () => {
+  const hints = (label: string, releaseGroup: string | null) => ({
+    title: "Show",
+    season: 3,
+    episode: 2,
+    release: label,
+    labels: label,
+    releaseGroup,
+  });
+  const other = found(`${EPISODE}-NTb[TGx]`, { downloads: 9000 });
+  const own = found(`${EPISODE}-ETHEL`);
+  for (const tracker of ["TGx", "EZTV", "RARBG"]) {
+    const label = `${EPISODE}\n👤 90 💾 1 GB ⚙️ ${tracker}`;
+    assert.equal(streamTagsOf(hints(label, "ETHEL")).group, "ETHEL", tracker);
+    assert.equal(streamTagsOf(hints(label, null)).group, null, tracker);
+    assert.equal(firstOf([other, own], hints(label, "ETHEL")), own.release);
+    const named = `${EPISODE}-ETHEL[eztv.re].mkv\n👤 90 ⚙️ ${tracker}`;
+    for (const read of ["EZTVRE", "RARTV", "SOMESITE"])
+      assert.equal(streamTagsOf(hints(named, read)).group, "ETHEL", read);
+  }
+});
+
+test("a word of the episode title is not the release group", () => {
+  for (const word of ["Joy", "Kings", "Elite", "Don", "Wiki", "Tommy", "Edith"]) {
+    const name = `Show.S03E02.${word}.1080p.WEB.h264`;
+    const hints = { title: "Show", season: 3, episode: 2, release: `${name}-ETHEL.mkv` };
+    assert.equal(streamTagsOf(hints).group, "ETHEL", word);
+    assert.equal(streamTagsOf({ ...hints, release: `${name}.mkv` }).group, null, word);
+    const other = found(`${name}-OTHER`, { downloads: 9000 });
+    assert.equal(firstOf([other, found(`${name}-ETHEL`)], hints), `${name}-ETHEL`, word);
+    const own = { ...hints, release: `${name}-${word}.mkv` };
+    assert.equal(firstOf([other, found(`${name}-${word}`)], own), `${name}-${word}`, word);
+  }
+});
+
+test("a listed group is still found where no dash names one", () => {
+  for (const [release, group] of [
+    ["Movie (2020) [1080p] [BluRay] [5.1] [YTS.MX].mp4", "YTS"],
+    ["Movie.2020.1080p.BluRay.x264.YIFY.mp4", "YIFY"],
+    ["Movie (2020) (1080p BluRay x265 10bit Tigole).mkv", "TIGOLE"],
+    ["Movie.2020.1080p.BluRay.H264.AAC.RARBG.mp4", "RARBG"],
+    ["Movie.2020.1080p.BluRay.H264.AAC-RARBG.mp4", "RARBG"],
+    ["Movie.2020.720p.BluRay.800MB.x264-GalaxyRG[TGx].mkv", "GALAXYRG"],
+    ["Movie.2020.1080p.BluRay.x264-SPARKS-Obfuscated.mkv", "SPARKS"],
+    ["Movie.2020.1080p.BluRay.x264-SPARKS-sample.mkv", "SPARKS"],
+    ["Movie.2020.1080p.BluRay.x264-FGT-Rakuvfinhel.mkv", "FGT"],
+  ])
+    assert.equal(streamTagsOf({ title: "Movie", release }).group, group, release);
+  assert.equal(streamTagsOf({ release: "Movie 2020", releaseGroup: "YTSMX" }).group, "YTS");
+  const hints = { title: "Movie", release: "Movie.2020.1080p.BluRay.x264.YIFY.mp4" };
+  for (const name of ["Movie.2020.BluRay.YIFY.en", "Movie YIFY", "Movie.2020.x264.YIFY-Dutch"])
+    assert.match(streamMatchDetail(found(name), hints).reasons.join(), /group YIFY/, name);
+});
+
+test("more tags at the end of a name are not taken for a group", () => {
+  const ends = [
+    "DLRip",
+    "ESub",
+    "ESubs",
+    "SCREENER",
+    "Sample",
+    "DVDSCR",
+    "MSubs",
+    "HDTVRip",
+    "HDMA",
+    "SBS",
+  ];
+  for (const end of ends)
+    assert.equal(streamTagsOf({ release: `Movie.2020.WEB-${end}.avi` }).group, null, end);
+  const hints = { title: "Movie", release: "Movie.2020.WEB-DLRip.avi", releaseGroup: "NEWGRP" };
+  const other = found("Movie.2020.WEB-DLRip.x264-OTHER", { downloads: 9000 });
+  const own = found("Movie.2020.WEB-DLRip.x264-NEWGRP");
+  assert.equal(streamMatchDetail(other, hints).confidence, "medium");
+  assert.equal(firstOf([other, own], hints), own.release);
+});
+
+test("a show counted without seasons is matched by its number where the file names no season", () => {
+  const release = "[Grp] One Piece - 1000 [1080p].mkv";
+  const hints = { title: "One Piece", release, season: null, episode: 1000 };
+  const of = (name: string) => streamMatchDetail(found(name), hints);
+  assert.equal(of("One Piece S01E0999").confidence, "incompatible");
+  assert.notEqual(of("One Piece S01E1000").confidence, "incompatible");
+  assert.notEqual(of("One Piece S21E108").confidence, "incompatible", "its number is not known");
+  for (const right of ["One Piece S01E1000", "[Other] One Piece - 1000v2 [720p]"]) {
+    assert.match(of(right).reasons.join(), /episode 1000 matches/, right);
+    for (const wrong of ["One Piece S01E0999", "[Other] One Piece - 999 [720p]"])
+      assert.equal(firstOf([found(wrong, { downloads: 9000 }), found(right)], hints), right);
+  }
+});
+
+test("the season's own number goes before the one counted through the show", () => {
+  const hints = { title: "Show", release: "Show.S02E02.720p.WEB-GRP.mkv", season: 2, episode: 2 };
+  const counted = found("Show.S02E22.720p.WEB-GRP", { downloads: 9000 });
+  const literal = found("Show.S02E02.720p.WEB-OTHER");
+  const both = { ...hints, absoluteEpisode: 22 };
+  assert.deepEqual(rankSubtitleCandidates([counted, literal], ["en"], both), [literal, counted]);
+  assert.notEqual(streamMatchDetail(counted, both).confidence, "incompatible");
+  const percent = streamMatchDetail(literal, hints).score;
+  assert.equal(percent, 80 + 45 + 8, "nothing changes where no count through the show is known");
+});
+
+test("a file named in another language than the title is rid of its own title", () => {
+  const release = "Charlottes.Web.2006.720p.x264-GRP";
+  for (const name of ["شبكة شارلوت", "Wilbur und Charlotte"]) {
+    const src = {
+      meta: { id: "tt0413895", name, alternateTitles: [name, "Web", "Charlotte's Web"] },
+      streamRef: { resolvedFilename: `${release}.mkv` },
+    } as unknown as PlayerSrc;
+    const hints = streamHintsOf(src);
+    assert.equal(streamTagsOf(hints).source, null, name);
+    const row = streamMatchDetail(found("Charlottes.Web.2006.BluRay"), hints);
+    assert.notEqual(row.confidence, "incompatible", name);
+    const searched = subtitleSearchHints({ title: name }, hints);
+    assert.equal(streamTagsOf(searched).source, null, name);
+  }
+  const broken = { title: "Movie", otherTitles: [7, null, {}] as unknown as string[] };
+  assert.equal(streamTagsOf({ ...broken, release: "Movie.2013.WEB" }).source, "webdl");
+  const text = { ...broken, otherTitles: "Movie" as unknown as string[] };
+  assert.equal(streamTagsOf({ ...text, release: "Movie.2013.WEB" }).source, "webdl");
+  const short = { title: "Der Film", otherTitles: ["Web"], release: "Der.Film.2013.WEB" };
+  assert.equal(streamTagsOf(short).source, "webdl", "one title was found, so the tag stays");
+});
+
+test("names made to hold up the search are read quickly", () => {
+  const started = performance.now();
+  for (const release of [
+    "-aa[bb]".repeat(20_000),
+    `-aa${" .".repeat(50_000)}`,
+    "-aa".repeat(40_000),
+  ])
+    streamTagsOf({ release: `1080p ${release}!` });
+  assert.ok(performance.now() - started < 1_000);
+});

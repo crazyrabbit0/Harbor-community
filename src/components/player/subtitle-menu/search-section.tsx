@@ -323,6 +323,10 @@ export function SearchSection(
         showRows(partial);
         if (partial.length > 0) setLoading(false);
       };
+      let allAnswered = true;
+      searchOpts.onUnanswered = () => {
+        allAnswered = false;
+      };
       const found = await searchSubtitles(searchQuery, searchOpts);
       if (seq !== searchSeq.current) return;
       const r = keepRows
@@ -333,12 +337,13 @@ export function SearchSection(
           )
         : found;
       showRows(r);
-      // An empty answer can also mean that no source could be reached, so the next search asks again.
-      if (found.length > 0 && subtitleSearchResultsMayBeCached(scope, r)) {
+      const foundNothing = found.length === 0;
+      // Without an answer from every source there may still be subtitles, so the next search asks again.
+      if ((allAnswered || !foundNothing) && subtitleSearchResultsMayBeCached(scope, r)) {
         const key = cacheKeyFor(tgt, playing?.filename);
         // Setting a known key again keeps its place in the map, whose first key is dropped below.
         searchCache.delete(key);
-        searchCache.set(key, { results: r, createdAt: Date.now() });
+        searchCache.set(key, { results: r, createdAt: Date.now(), foundNothing });
         if (searchCache.size > MAX_CACHED_SEARCHES) {
           searchCache.delete(searchCache.keys().next().value!);
         }

@@ -25,6 +25,7 @@ function subExt(track: TrackInfo): string {
 export function VariantRow({
   track,
   mediaTitle,
+  otherTitles,
   rank,
   compatibilityPercent,
   matchReasons,
@@ -35,6 +36,7 @@ export function VariantRow({
 }: {
   track: TrackInfo;
   mediaTitle?: string | null;
+  otherTitles?: readonly string[] | null;
   rank: number;
   compatibilityPercent?: number;
   matchReasons?: string[];
@@ -66,13 +68,15 @@ export function VariantRow({
       : tr("Embedded");
   const codec = track.codec?.toUpperCase();
   const realRelease = track.release?.trim();
-  const releaseLabel = subtitleReleaseLabel(realRelease, mediaTitle);
+  const releaseLabel = subtitleReleaseLabel(realRelease, mediaTitle, otherTitles);
   const titleText = releaseLabel || realRelease || subtitleTrackTitle(track);
   const provider = track.provider?.trim();
   const detailSource = provider && provider !== titleText ? provider : sourceLabel;
   const langName = subtitleTrackLanguageLabel(track);
   const releaseTags = parseRelease(
-    [realRelease, track.title].map((name) => withoutTitle(name ?? "", mediaTitle)).join(" "),
+    [realRelease, track.title]
+      .map((name) => withoutTitle(name ?? "", mediaTitle, otherTitles))
+      .join(" "),
   );
   const quality = [
     releaseTags.resolution,

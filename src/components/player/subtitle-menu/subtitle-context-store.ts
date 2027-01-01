@@ -7,6 +7,8 @@ export type SubtitleContentContext = {
   filename: string | null;
   /** Release text for ranking and match labels: the file name, else the stream labels. */
   release?: string | null;
+  /** See StreamHints.otherTitles. */
+  otherTitles?: readonly string[] | null;
   /** What the stream says about itself, for a file name that leaves it out. */
   releaseGroup?: string | null;
   labels?: string | null;
@@ -36,6 +38,7 @@ function same(a: SubtitleContentContext | null, b: SubtitleContentContext | null
     a.stremioId === b.stremioId &&
     a.filename === b.filename &&
     a.release === b.release &&
+    JSON.stringify(a.otherTitles) === JSON.stringify(b.otherTitles) &&
     a.releaseGroup === b.releaseGroup &&
     a.labels === b.labels &&
     a.source === b.source &&

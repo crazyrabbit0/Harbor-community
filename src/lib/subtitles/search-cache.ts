@@ -3,6 +3,7 @@ import type { StreamHints } from "./stream-hints";
 import type { SubResult } from "./types";
 
 export const SUBTITLE_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const NOTHING_FOUND_TTL_MS = 60 * 1000;
 
 export type SubtitleSearchCacheScope = {
   languages: readonly string[];
@@ -20,6 +21,8 @@ export type SubtitleSearchCacheScope = {
 export type SubtitleSearchCacheEntry = {
   results: SubResult[];
   createdAt: number;
+  /** The last answer had no rows, so the sources are asked again soon. */
+  foundNothing?: boolean;
 };
 
 export function subtitleSearchCacheKey(input: {
@@ -61,7 +64,8 @@ export function readSubtitleSearchCacheEntry(
   entry: SubtitleSearchCacheEntry | undefined,
   now = Date.now(),
 ): SubResult[] | null {
-  if (!entry || now - entry.createdAt >= SUBTITLE_SEARCH_CACHE_TTL_MS) return null;
+  const ttl = entry?.foundNothing ? NOTHING_FOUND_TTL_MS : SUBTITLE_SEARCH_CACHE_TTL_MS;
+  if (!entry || now - entry.createdAt >= ttl) return null;
   if (entry.results.some((result) => result.downloadAuth)) return null;
   return entry.results;
 }

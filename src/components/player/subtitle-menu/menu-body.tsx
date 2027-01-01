@@ -242,6 +242,7 @@ export function MenuBody(
         key={t.id}
         track={t}
         mediaTitle={streamHints?.title}
+        otherTitles={streamHints?.otherTitles}
         rank={index + 1}
         compatibilityPercent={verdict?.compatibilityPercent}
         matchReasons={verdict?.reasons}

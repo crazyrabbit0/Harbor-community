@@ -45,6 +45,8 @@ export type SearchOptions = {
   extra?: ProviderCtx;
   /** False when a plain addon or OpenSubtitles request can only repeat an earlier search's rows. */
   plainAddonFallback?: boolean;
+  /** Called for each request that failed or took too long, since an empty answer then says little. */
+  onUnanswered?: () => void;
 };
 
 export const MANUAL_SUBTITLE_TIMEOUTS = {
@@ -87,26 +89,37 @@ export async function searchSubtitles(
     addons: opts.addons?.length ?? 0,
   });
   const tmo = opts.timeoutMs ?? SUBTITLE_PROVIDER_TIMEOUT_MS;
+  const { onUnanswered } = opts;
+  const inTime = async (rows: Promise<SubResult[]>, ms: number) => {
+    const answer = await withSubtitleTimeout<SubResult[] | null>(rows, ms, null);
+    if (!answer) onUnanswered?.();
+    return answer ?? [];
+  };
   const tasks: Array<{ name: string; p: Promise<SubResult[]> }> = [];
   if (osOn)
     tasks.push({
       name: "opensubtitles-v3",
-      p: withSubtitleTimeout(
-        searchOpenSubtitlesV3(providerQuery, opts.plainAddonFallback ?? true, tmo),
+      p: inTime(
+        searchOpenSubtitlesV3(providerQuery, opts.plainAddonFallback ?? true, tmo, onUnanswered),
         tmo,
-        [],
       ),
     });
   if (wyzieOn)
     tasks.push({
       name: "wyzie",
-      p: withSubtitleTimeout(searchWyzie(providerQuery, wyzieApiKey), tmo, []),
+      p: inTime(searchWyzie(providerQuery, wyzieApiKey, undefined, onUnanswered), tmo),
     });
   if (addonsOn && opts.addons && opts.addons.length > 0) {
     for (const addon of opts.addons) {
       tasks.push({
         name: `addon:${addon.manifest.name}`,
-        p: searchAddons([addon], q, opts.addonTimeoutMs ?? tmo, opts.plainAddonFallback ?? true),
+        p: searchAddons(
+          [addon],
+          q,
+          opts.addonTimeoutMs ?? tmo,
+          opts.plainAddonFallback ?? true,
+          onUnanswered,
+        ),
       });
     }
   }
@@ -115,8 +128,9 @@ export async function searchSubtitles(
     for (const source of pickSources(providerQuery, extraCtx)) {
       tasks.push({
         name: `extra:${source.id}`,
-        p: withSubtitleTimeout(
+        p: inTime(
           searchExtraSubSources(providerQuery, extraCtx, [source]).then((aggregate) => {
+            if (aggregate.degraded.length > 0) onUnanswered?.();
             return aggregate.all.map((candidate) =>
               toSubResult(
                 candidate,
@@ -129,7 +143,6 @@ export async function searchSubtitles(
             );
           }),
           extraTimeout + 500,
-          [],
         ),
       });
     }
@@ -155,6 +168,7 @@ export async function searchSubtitles(
         },
         () => {
           dwarn(`[subs] ${t.name} failed`);
+          onUnanswered?.();
           pending -= 1;
           emit();
         },

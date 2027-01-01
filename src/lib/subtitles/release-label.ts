@@ -38,8 +38,9 @@ function technicalTags(release: string): string[] {
 export function subtitleReleaseLabel(
   release: string | undefined,
   title?: string | null,
+  otherTitles?: readonly string[] | null,
 ): string | undefined {
-  const raw = withoutTitle(release ?? "", title).trim();
+  const raw = withoutTitle(release ?? "", title, otherTitles).trim();
   if (!raw) return undefined;
 
   const tags = parseRelease(raw);

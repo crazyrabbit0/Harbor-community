@@ -16,6 +16,7 @@ export type ReleaseTags = {
 /** What the playing file is known to be, for comparing subtitles with it. */
 export type StreamTags = ReleaseTags & {
   title?: string | null;
+  otherTitles?: readonly string[] | null;
   /** The episode counted through all seasons, only where its own season has no episode of that number. */
   absoluteEpisode?: number | null;
   /** The episode's number where the providers count the whole show without seasons. */
@@ -166,28 +167,71 @@ const COMPAT: Partial<Record<SourceClass, Partial<Record<SourceClass, number>>>>
 
 /** What ends a file name after a dash without being a group. */
 const NO_GROUP =
-  /^(?:\d+[PI]?|S\d+E\d+|[XH]26[45]|HEVC|AVC|AV1|XVID|DIVX|\d+BIT|HDR\w*|SDR|HLG|DOVI|AAC\d*|E?AC3|DDP?\d*|DTS\w*|TRUEHD|ATMOS|FLAC|OPUS|MP[34]|MKV|AVI|SRT|ASS|SSA|VTT|SUBS?|WEB(?:DL|RIP)?|DL|RIP|HD|HI|RAY|BLURAY|BDRIP|BRRIP|HDRIP|DVD\d?|DVDRIP|HDTV|REMUX|(?:CD|DVD|DISC|PART)\d|PROPER|REPACK|INTERNAL|EXTENDED|UNCUT|UNRATED|THEATRICAL|REMASTERED|IMAX|MULTI|DUAL|AUDIO|VIDEO|DUBBED|SDH|ENG|ENGLISH)$/;
+  /^(?:(?:WEB|HD|TV|SAT|DVD)?DLRIP|(?:HDTV|TV|SAT|CAM)RIP|[EM]?SUBS?|(?:DVD|BD|WEB)?SCR|SCREENER|SAMPLE|HDCAM|CAM|HDTS|HD(?:MA|HRA)|H?SBS|H?OU|3D|TELESYNC|(?:TRUE)?FRENCH|GERMAN|ITALIAN|SPANISH|RUSSIAN|DUTCH|HINDI|LATINO|VOSTFR|\d+[PI]?|S\d+E\d+|[XH]26[45]|HEVC|AVC|AV1|XVID|DIVX|\d+BIT|HDR\w*|SDR|HLG|DOVI|AAC\d*|E?AC3|DDP?\d*|DTS\w*|TRUEHD|ATMOS|FLAC|OPUS|MP[34]|MKV|AVI|SRT|ASS|SSA|VTT|SUBS?|WEB(?:DL|RIP)?|DL|RIP|HD|HI|RAY|BLURAY|BDRIP|BRRIP|HDRIP|DVD\d?|DVDRIP|HDTV|REMUX|(?:CD|DVD|DISC|PART)\d|PROPER|REPACK|INTERNAL|EXTENDED|UNCUT|UNRATED|THEATRICAL|REMASTERED|IMAX|MULTI|DUAL|AUDIO|VIDEO|DUBBED|SDH|ENG|ENGLISH)$/;
+
+/** Sites that put their name into the releases of others, with the end of their address. */
+const UPLOADER = /^(?:EZTVX?(?:[A-Z]{2})?|TGX|RARTV|RARBG(?:TO|COM))$/;
+const YTS_ADDRESS = /^YTS(?:MX|AM|AG|LT|BZ|GG)$/;
 
 /** The form a group has in ReleaseTags, or null for a tag that is no group. */
 export function groupOf(name: string | null | undefined): string | null {
   const group = (name ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return group.length < 2 || NO_GROUP.test(group) ? null : group;
+  if (YTS_ADDRESS.test(group)) return "YTS";
+  return group.length < 2 || NO_GROUP.test(group) || UPLOADER.test(group) ? null : group;
+}
+
+const EPISODE_MARK = /(?:^|[^a-z0-9])(?:s\d{1,2}[ ._-]*e\d{1,4}|\d{1,2}x\d{1,3})(?!\d)/i;
+const FIRST_TAG =
+  /\b(?:(?:19|20)\d\d|\d{3,4}[pi]|4k|uhd|web(?:-?(?:dl|rip))?|blu-?ray|b[dr]-?rip|hdtv|dvd(?:-?rip)?|remux|[xh][. ]?26[45]|hevc|xvid)\b/i;
+
+/** A file name from its first tag on. Before it, a listed group can also be a word of the episode's title. */
+function tagsPart(text: string): string | null {
+  const mark = EPISODE_MARK.exec(text);
+  const rest = mark ? text.slice(mark.index + mark[0].length) : text;
+  const start = rest.search(FIRST_TAG);
+  return start < 0 ? null : rest.slice(start);
+}
+
+const AFTER_GROUP =
+  /(-[a-z0-9]{2,20})((?:[\s._]*\[[^\]\s]{2,30}\]|[\s._]+(?:eztv|tgx|rarbg)(?![a-z0-9])|-(?:obfuscated|scrambled|sample|postbot|xpost|nzbgeek|buymore|asrequested|whiterev|rakuv[a-z0-9]*))+)(?=(?:\.[a-z0-9]{2,4})?\s*$)/i;
+
+/** The name without what uploaders put behind its group: "-ETHEL[eztv.re]", "-ETHEL EZTV", "-ETHEL-Obfuscated". */
+function withoutUploader(text: string): string {
+  const found = AFTER_GROUP.exec(text);
+  if (!found || !FIRST_TAG.test(text.slice(0, found.index))) return text;
+  const end = found.index + found[1].length;
+  return text.slice(0, end) + text.slice(end + found[2].length);
 }
 
 export function detectGroup(text: string | null | undefined): string | null {
   if (!text) return null;
-  const upper = text.toUpperCase();
-  for (const { group, pattern } of KNOWN_GROUPS) if (pattern.test(upper)) return group;
+  const name = withoutUploader(text);
   // After a dot stand languages, parts and episode titles far more often than an unlisted group.
-  return groupOf(text.match(/-([A-Za-z0-9]{3,20})(?:\.[a-z0-9]{2,4})?\s*$/)?.[1]);
+  const last = groupOf(name.match(/-([A-Za-z0-9]{3,20})(?:\.[a-z0-9]{2,4})?\s*$/)?.[1]);
+  if (last) return last;
+  const tags = tagsPart(name)?.toUpperCase();
+  if (!tags) return null;
+  const listed = KNOWN_GROUPS.find(({ group, pattern }) => groupOf(group) && pattern.test(tags));
+  return listed?.group ?? null;
+}
+
+/** The group a stream's labels name. They also name trackers, so only a line that reads like a release counts. */
+export function groupInLabels(labels: string): string | null {
+  for (const line of labels.split("\n")) {
+    const group = detectGroup(line);
+    if (group) return group;
+  }
+  return null;
 }
 
 /** Whether a subtitle's text names the group, also where a language or "HI" follows it. */
 function namesGroup(text: string, group: string): boolean {
-  const known = KNOWN_GROUPS.find((entry) => entry.group === group);
-  if (known) return known.pattern.test(text.toUpperCase());
   const places = /^\s*\[([^\]]{2,30})\]|-([A-Za-z0-9]{2,20})/g;
-  return [...text.matchAll(places)].some((found) => groupOf(found[1] ?? found[2]) === group);
+  if ([...text.matchAll(places)].some((found) => groupOf(found[1] ?? found[2]) === group))
+    return true;
+  const known = KNOWN_GROUPS.find((entry) => entry.group === group);
+  const name = withoutUploader(text);
+  return known != null && known.pattern.test((tagsPart(name) ?? name).toUpperCase());
 }
 
 export function detectSource(text: string | null | undefined): SourceClass | null {
@@ -201,12 +245,44 @@ const BETWEEN_WORDS = "(?:%[0-9a-f]{2}|[^\\p{L}\\p{N}])*";
 
 const withoutAccents = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "");
 
-/** The text without the title, whose words can look like tags: "Charlotte's Web", "Uncut Gems". */
-export function withoutTitle(text: string, title: string | null | undefined): string {
+type TitlePlace = { place: RegExp; oneWord: boolean };
+const titlePlaces = new Map<string, TitlePlace | null>();
+const MAX_TITLE_PLACES = 200;
+const MAX_OTHER_TITLES = 8;
+
+/** Where a title stands in a file name, worked out once for all the rows of a search. */
+function titlePlaceOf(title: unknown): TitlePlace | null {
   // Addons send the title, so it can be anything.
-  if (typeof title !== "string" || title.length > MAX_TITLE_LENGTH) return text;
+  if (typeof title !== "string" || title.length > MAX_TITLE_LENGTH) return null;
+  const known = titlePlaces.get(title);
+  if (known !== undefined) return known;
+  const found = readTitlePlace(title);
+  if (titlePlaces.size >= MAX_TITLE_PLACES) titlePlaces.clear();
+  titlePlaces.set(title, found);
+  return found;
+}
+
+/** The text without the title, whose words can look like tags: "Charlotte's Web", "Uncut Gems". */
+export function withoutTitle(
+  text: string,
+  title: string | null | undefined,
+  otherTitles?: readonly string[] | null,
+): string {
+  const others = Array.isArray(otherTitles) ? otherTitles.slice(0, MAX_OTHER_TITLES) : [];
+  const places = [title, ...others].map(titlePlaceOf).filter((found) => found !== null);
+  if (places.length === 0) return text;
+  const plain = withoutAccents(text);
+  // One word can also be a tag, so such a title counts only where none of several words was found.
+  const order = [...places].sort((a, b) => Number(a.oneWord) - Number(b.oneWord));
+  let rest = plain;
+  for (const { place, oneWord } of order)
+    if (!oneWord || rest === plain) rest = rest.replace(place, " ");
+  return rest;
+}
+
+function readTitlePlace(title: string): TitlePlace | null {
   const all = withoutAccents(title.toLowerCase()).match(/[\p{L}\p{N}]+/gu);
-  if (!all) return text;
+  if (!all) return null;
   // A file name writes "&" as "and" or leaves it out.
   const named = all.filter((word) => word !== "and");
   const words = named.length > 0 ? named : all;
@@ -217,7 +293,7 @@ export function withoutTitle(text: string, title: string | null | undefined): st
   // A title of one word may stand among the tags too, so only its first place is the title.
   const flags = words.length > 1 ? "giu" : "iu";
   const place = new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, flags);
-  return withoutAccents(text).replace(place, " ");
+  return { place, oneWord: words.length === 1 };
 }
 
 export function parseRelease(text: string | null | undefined): ReleaseTags {
@@ -283,6 +359,15 @@ function sourceRank(want: SourceClass | null, got: SourceClass | null): 1 | 2 | 
   return 1;
 }
 
+/** The number in a fansub name such as "[Group] One Piece - 1000v2 [720p]". */
+function numberAfterDash(text: string): number | null {
+  const found = /(?:^|[\s_.])-[\s_.]*(\d{1,4})(?:v\d)?(?=[\s_.([]|$)/i.exec(text);
+  return found ? Number(found[1]) : null;
+}
+
+/** More than the same release group counts, since a number counted through the show can also be a wrong guess. */
+const OWN_NUMBER_FIRST = 130;
+
 /** `subText` can be several texts about one subtitle, each of which may name the title. */
 export function releaseAffinity(
   stream: StreamTags,
@@ -291,7 +376,7 @@ export function releaseAffinity(
   // Addons send these texts, so they can be anything.
   const texts = (typeof subText === "string" ? [subText] : subText)
     .filter((text) => typeof text === "string")
-    .map((text) => withoutTitle(text, stream.title));
+    .map((text) => withoutTitle(text, stream.title, stream.otherTitles));
   const sub = parseRelease(texts.join(" "));
   const { group } = stream;
   const groupMatch = !!group && texts.some((text) => namesGroup(text, group));
@@ -312,14 +397,29 @@ export function releaseAffinity(
     const subEnd = sub.episodeEnd ?? sub.episode;
     const { episode: first, season } = sub;
     const covers = (n: number | null | undefined) => n != null && n >= first && n <= subEnd;
-    const sameEpisode =
+    const ownNumber =
       ((season === 1 || season === stream.season) && covers(stream.seasonlessEpisode)) ||
-      (season === stream.season && [stream.episode, stream.absoluteEpisode].some(covers));
-    if (sameEpisode) {
+      (season === stream.season && covers(stream.episode));
+    if (ownNumber || (season === stream.season && covers(stream.absoluteEpisode))) {
       score += 80;
+      if (ownNumber && stream.absoluteEpisode != null) score += OWN_NUMBER_FIRST;
       episodeMatch = true;
       reasons.push(`S${stream.season}E${stream.episode} matches`);
     } else {
+      score -= 300;
+      incompatible = true;
+      reasons.push(`subtitle is for S${sub.season}E${sub.episode}`);
+    }
+  } else if (stream.seasonlessEpisode != null) {
+    const number = stream.seasonlessEpisode;
+    // Another season than 1 counts its own episodes, whose place in the show is not known here.
+    const counted = sub.season === 1 && sub.episode != null;
+    const inRange = counted && number >= sub.episode! && number <= (sub.episodeEnd ?? sub.episode!);
+    if (inRange || (sub.season == null && texts.some((text) => numberAfterDash(text) === number))) {
+      score += 80;
+      episodeMatch = true;
+      reasons.push(`episode ${number} matches`);
+    } else if (counted) {
       score -= 300;
       incompatible = true;
       reasons.push(`subtitle is for S${sub.season}E${sub.episode}`);

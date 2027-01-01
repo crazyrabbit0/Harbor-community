@@ -2,6 +2,7 @@ import { absoluteNumberPastSeason } from "@/lib/episode-absolute";
 import type { PlayerSrc } from "@/lib/view";
 import {
   detectSource,
+  groupInLabels,
   groupOf,
   parseRelease,
   withoutTitle,
@@ -10,6 +11,8 @@ import {
 
 export type StreamHints = {
   title?: string | null;
+  /** The title in other languages, since the file's name may be in one of them. */
+  otherTitles?: readonly string[] | null;
   release?: string | null;
   /** The group the stream's labels name, for a release text that names none. */
   releaseGroup?: string | null;
@@ -37,6 +40,7 @@ export function streamHintsOf(
   const number = searched?.episode != null && episode?.imdbEpisode == null ? searched : own;
   return {
     title: meta.name ?? null,
+    otherTitles: meta.alternateTitles ?? null,
     release: streamRef?.resolvedFilename?.trim() || labels,
     releaseGroup: streamRef?.releaseGroup ?? null,
     labels,
@@ -49,17 +53,23 @@ export function streamHintsOf(
 }
 
 export function streamTagsOf(hints: StreamHints): StreamTags {
-  const parsed = parseRelease(withoutTitle(hints.release ?? "", hints.title));
+  const untitled = (text: string | null | undefined) =>
+    withoutTitle(text ?? "", hints.title, hints.otherTitles);
+  const release = untitled(hints.release);
+  const parsed = parseRelease(release);
+  const stated = groupOf(hints.releaseGroup);
+  const isLabel = hints.release != null && hints.release === hints.labels;
   // Its group is left out, since such a title often names the tracker too.
-  const labels = parseRelease(withoutTitle(hints.labels ?? "", hints.title));
+  const labels = parseRelease(untitled(hints.labels));
   // A number without a season counts through the show, so it never goes with the season of a file name.
   const seasonless = hints.season == null ? (hints.episode ?? null) : null;
   const episode = seasonless == null ? hints.episode : null;
   return {
     ...parsed,
-    group: parsed.group ?? groupOf(hints.releaseGroup),
+    group: isLabel ? (groupInLabels(release) ?? stated) : (parsed.group ?? stated),
     seasonlessEpisode: seasonless,
     title: hints.title,
+    otherTitles: hints.otherTitles,
     absoluteEpisode: hints.absoluteEpisode,
     // The release name is more specific than the addon's broad source badge.
     // For example, a stream may be labelled "BluRay" while its release name

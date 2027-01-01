@@ -414,6 +414,7 @@ test("the TV list puts the playing file's release before a popular one for anoth
     const release = "Movie.2024.1080p.WEB-DL-GROUP.mkv";
     assert.deepEqual(p.calls[0].opts.streamHints, {
       title: "Movie",
+      otherTitles: null,
       release,
       releaseGroup: null,
       labels: null,

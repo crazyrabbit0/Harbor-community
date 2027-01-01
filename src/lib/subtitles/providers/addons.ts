@@ -103,12 +103,14 @@ export function extraSegment(q: SubSearchQuery): string {
 async function fetchAddonSubtitles(
   url: string,
   addonName: string,
-  doFetch: typeof fetch = fetch,
+  doFetch: typeof fetch,
+  onUnanswered?: () => void,
 ): Promise<RawAddonSub[]> {
   dlog(`[addons] Fetching subtitles from ${addonName}`);
   const res = await doFetch(url, { headers: { Accept: "application/json" } });
   if (!res.ok) {
     dlog(`[addons] ${addonName} returned ${res.status}`);
+    onUnanswered?.();
     return [];
   }
   const data = (await res.json()) as { subtitles?: RawAddonSub[] };
@@ -140,6 +142,7 @@ async function callOne(
   timeoutMs: number,
   keepFallback: (rows: RawAddonSub[]) => void,
   plainFallback: boolean,
+  onUnanswered?: () => void,
 ): Promise<RawAddonSub[]> {
   const base = transportBase(addon.transportUrl);
   const url = addonResourceUrl(base, `subtitles/${type}/${id}${extra}.json`);
@@ -150,12 +153,16 @@ async function callOne(
   const doFetch = isLocalNetworkUrl(base) ? safeFetchLocal : fetch;
   const startedAt = Date.now();
   const enough = (rows: RawAddonSub[]) => isEnough(rows, base, langs);
+  const ask = (address: string) =>
+    fetchAddonSubtitles(address, addon.manifest.name, doFetch, onUnanswered).catch(() => {
+      dlog(`[addons] ${addon.manifest.name} request failed`);
+      onUnanswered?.();
+      return [];
+    });
   try {
-    if (!extra) {
-      return await fetchAddonSubtitles(url, addon.manifest.name, doFetch);
-    }
+    if (!extra) return await ask(url);
 
-    const hinted = fetchAddonSubtitles(url, addon.manifest.name, doFetch).catch(() => []);
+    const hinted = ask(url);
     if (!plainFallback) return await hinted;
     const fallbackDelay = Math.min(4_000, Math.max(1_500, Math.floor(timeoutMs / 3)));
     const early = await withSubtitleTimeout(hinted, Math.min(fallbackDelay, timeoutMs), []);
@@ -164,7 +171,7 @@ async function callOne(
     // Bare rows wait HINTED_GRACE_MS for the file-matched answer, which replaces them only if it is enough.
     const bareUrl = addonResourceUrl(base, `subtitles/${type}/${id}.json`);
     dlog(`[addons] ${addon.manifest.name} retrying without stream hints`);
-    const bare = fetchAddonSubtitles(bareUrl, addon.manifest.name, doFetch).catch(() => []);
+    const bare = ask(bareUrl);
     void hinted.then(keepFallback);
     void bare.then(keepFallback);
     return await Promise.race([
@@ -197,6 +204,7 @@ export async function searchAddons(
   q: SubSearchQuery,
   timeoutMs: number,
   plainFallback = true,
+  onUnanswered?: () => void,
 ): Promise<SubResult[]> {
   dlog(`[addons] searchAddons called with ${addons.length} addons`);
 
@@ -250,7 +258,10 @@ export async function searchAddons(
       let deadline = Date.now() + timeoutMs;
       for (const candidate of alternatives) {
         const remaining = deadline - Date.now();
-        if (remaining <= 0) break;
+        if (remaining <= 0) {
+          onUnanswered?.();
+          break;
+        }
         const arrived: RawAddonSub[] = [];
         const reply = await withSubtitleTimeout<RawAddonSub[] | null>(
           callOne(
@@ -262,10 +273,12 @@ export async function searchAddons(
             remaining,
             (rows) => arrived.push(...rows),
             plainFallback,
+            onUnanswered,
           ),
           remaining,
           null,
         );
+        if (!reply) onUnanswered?.();
         result.push(...(reply ?? arrived));
         if (isEnough(result, base, langs)) break;
         // Rows the user can load are held back only OTHER_IDS_GRACE_MS for ids that may have their language.

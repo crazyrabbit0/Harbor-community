@@ -27,6 +27,7 @@ export async function searchWyzie(
   q: SubSearchQuery,
   apiKey: string | null | undefined,
   fetchImpl: typeof safeFetch = safeFetch,
+  onUnanswered?: () => void,
 ): Promise<SubResult[]> {
   const key = apiKey?.trim();
   if (!key) return [];
@@ -42,20 +43,24 @@ export async function searchWyzie(
   if (q.langs && q.langs.length > 0) {
     params.set("language", q.langs.map((l) => normalizeLang(l)).join(","));
   }
+  const unanswered = () => {
+    onUnanswered?.();
+    return [];
+  };
   let resp: Response;
   try {
     resp = await fetchImpl(`${ENDPOINT}?${params.toString()}`, {
       headers: { Accept: "application/json" },
     });
   } catch {
-    return [];
+    return unanswered();
   }
-  if (!resp.ok) return [];
+  if (!resp.ok) return unanswered();
   let data: unknown;
   try {
     data = await resp.json();
   } catch {
-    return [];
+    return unanswered();
   }
   const arr: RawWyzie[] = Array.isArray(data) ? (data as RawWyzie[]) : [];
   const perLang = new Map<string, number>();

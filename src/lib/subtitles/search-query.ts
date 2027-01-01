@@ -55,6 +55,7 @@ export function subtitleSearchHints(
   const { season, episode } = subtitleProviderQuery(query);
   return {
     title: query.title ?? null,
+    otherTitles: playing?.otherTitles ?? null,
     release: playing?.release ?? playing?.filename ?? null,
     releaseGroup: playing?.releaseGroup ?? null,
     labels: playing?.labels ?? null,

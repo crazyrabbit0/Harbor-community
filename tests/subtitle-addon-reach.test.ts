@@ -676,3 +676,63 @@ test("a plain request that hangs holds usable file-matched rows back only for a 
   await search;
   assert.deepEqual(rows, ["matched"]);
 });
+
+async function unanswered(
+  t: { mock: { method: (...args: any[]) => { mock: { restore: () => void } } } },
+  reply: (url: string) => Promise<Response>,
+  more: object = {},
+  timers?: { tick: (ms: number) => void },
+) {
+  let count = 0;
+  // safeFetch reads the page's host, without which it refuses every public address.
+  Object.assign(globalThis, { window: { location: { hostname: "tauri.localhost" } } });
+  const fetch = t.mock.method(globalThis, "fetch", reply);
+  const search = searchSubtitles(query, {
+    ...options,
+    providers: { addons: true, opensubtitles: true },
+    ...more,
+    onUnanswered: () => {
+      count += 1;
+    },
+  });
+  for (let ms = 0; timers && ms < 20_000; ms += 500) {
+    timers.tick(500);
+    await flush();
+  }
+  const rows = await search;
+  fetch.mock.restore();
+  Reflect.deleteProperty(globalThis, "window");
+  assert.deepEqual(rows, []);
+  return count;
+}
+
+const nothing = () => Promise.resolve(Response.json({ subtitles: [] }));
+const onlyFor = (part: string, reply: () => Promise<Response>) => (url: string) =>
+  url.includes(part) ? reply() : nothing();
+
+test("a search says so when a source did not answer", async (t) => {
+  assert.equal(await unanswered(t, nothing), 0, "an empty reply is an answer");
+  const failures: Array<() => Promise<Response>> = [
+    () => Promise.reject(new Error("offline")),
+    () => Promise.resolve(new Response("", { status: 503 })),
+    () => Promise.resolve(new Response("<html>")),
+  ];
+  for (const part of ["slow.example.test", "filename=", "opensubtitles-v3"])
+    for (const reply of failures)
+      assert.ok((await unanswered(t, onlyFor(part, reply))) > 0, `${part} ${reply}`);
+  const wyzie = {
+    wyzieApiKey: "key",
+    providers: { addons: false, opensubtitles: false, wyzie: true },
+  };
+  for (const reply of failures) assert.ok((await unanswered(t, reply, wyzie)) > 0, `${reply}`);
+  const extra = { userAgent: "Harbor", netAllowed: false, enabled: { podnapisi: true } };
+  assert.ok((await unanswered(t, nothing, { extra })) > 0, "a source that is not asked");
+});
+
+test("a source that is still silent at the time limit did not answer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  for (const part of ["slow.example.test", "opensubtitles-v3"]) {
+    const reply = onlyFor(part, () => new Promise<Response>(() => {}));
+    assert.ok((await unanswered(t, reply, {}, t.mock.timers)) > 0, part);
+  }
+});

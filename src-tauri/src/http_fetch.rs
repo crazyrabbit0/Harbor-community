@@ -317,6 +317,69 @@ pub(crate) async fn validate_target(url: &reqwest::Url, allow_local: bool) -> Re
     Ok(())
 }
 
+/// The addresses of a name that are not refused, or None when none of them is.
+fn usable_addresses(resolved: Vec<SocketAddr>) -> Option<Vec<SocketAddr>> {
+    let all = resolved.len();
+    let usable: Vec<SocketAddr> = resolved
+        .into_iter()
+        .filter(|address| !is_blocked_ip(address.ip()))
+        .collect();
+    (usable.len() < all).then_some(usable)
+}
+
+/// The clients of the last pinned names. Each has its own connections, so a new one would connect again.
+struct KeptClients<C>(Vec<(String, Vec<SocketAddr>, C)>);
+
+impl<C: Clone> KeptClients<C> {
+    fn get_or_make(
+        &mut self,
+        host: &str,
+        addresses: Vec<SocketAddr>,
+        make: impl FnOnce(&[SocketAddr]) -> Result<C, String>,
+    ) -> Result<C, String> {
+        let mut sorted = addresses.clone();
+        sorted.sort();
+        let known = self.0.iter().position(|(name, at, _)| name == host && *at == sorted);
+        let entry = match known {
+            Some(index) => self.0.remove(index),
+            None => {
+                let client = make(&addresses)?;
+                (host.to_string(), sorted, client)
+            }
+        };
+        let client = entry.2.clone();
+        self.0.push(entry);
+        if self.0.len() > 8 {
+            self.0.remove(0);
+        }
+        Ok(client)
+    }
+}
+
+/// Like `validate_target`, but a name that also leads to refused addresses gets a client pinned to its others.
+async fn checked_target(
+    url: &reqwest::Url,
+    allow_local: bool,
+) -> Result<Option<reqwest::Client>, String> {
+    if allow_local || url.domain().is_none() {
+        return validate_target(url, allow_local).await.map(|()| None);
+    }
+    // A name that can't be resolved fails when the request is sent.
+    let Ok((host, resolved)) = resolve_target(url).await else {
+        return Ok(None);
+    };
+    match usable_addresses(resolved) {
+        None => Ok(None),
+        Some(usable) if usable.is_empty() => Err(format!("blocked internal target: {host}")),
+        Some(usable) => {
+            static KEPT: std::sync::Mutex<KeptClients<reqwest::Client>> =
+                std::sync::Mutex::new(KeptClients(Vec::new()));
+            let mut kept = KEPT.lock().unwrap_or_else(|error| error.into_inner());
+            kept.get_or_make(&host, usable, |addresses| pinned_client(url, addresses)).map(Some)
+        }
+    }
+}
+
 // The exemption belongs to the host the caller named: a public host that redirects
 // elsewhere can't use it to reach loopback or link-local services.
 fn redirect_keeps_local_access(from: &reqwest::Url, to: &reqwest::Url, allow_local: bool) -> bool {
@@ -566,8 +629,9 @@ async fn harbor_fetch_inner(
         reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| format!("method: {}", e))?;
 
     let mut current_url = reqwest::Url::parse(&args.url).map_err(|e| format!("url: {}", e))?;
+    let mut checked_client = None;
     if !args.cache_image.unwrap_or(false) {
-        validate_target(&current_url, allow_local_network).await?;
+        checked_client = checked_target(&current_url, allow_local_network).await?;
     }
 
     let mut subtitle_credential = args
@@ -587,6 +651,9 @@ async fn harbor_fetch_inner(
             || (can_recover_image(&retry_args)
                 && crate::cf_solver::cf_image_browser_ready_for(&app, host))
     });
+    // A browser page resolves the name itself and could reach its refused addresses.
+    let mut refused_left_out = checked_client.is_some();
+    let verified_browser = verified_browser && !refused_left_out;
     let browser_eligible = can_browser_fallback(&retry_args);
 
     let prefer_browser = !had_clearance
@@ -752,8 +819,11 @@ async fn harbor_fetch_inner(
     // Cached bytes need no DNS lookup. Outbound image requests keep the same
     // target validation as other HTTP requests, including conditional refreshes.
     if args.cache_image.unwrap_or(false) {
-        validate_target(&current_url, allow_local_network).await?;
+        checked_client = checked_target(&current_url, allow_local_network).await?;
+        refused_left_out = checked_client.is_some();
     }
+    let verified_browser = verified_browser && !refused_left_out;
+    let solver_ok = solver_ok && !refused_left_out;
     let mut body = match args.body_base64 {
         Some(value) => Some(
             base64::engine::general_purpose::STANDARD
@@ -768,7 +838,7 @@ async fn harbor_fetch_inner(
         let pinned_client = if public_network_only {
             Some(guarded_download_client(&current_url).await?)
         } else {
-            None
+            checked_client.take()
         };
         let client = if let Some(client) = pinned_client.as_ref() {
             client
@@ -806,6 +876,9 @@ async fn harbor_fetch_inner(
                 }
                 return Err(if subtitle_credential.is_some() {
                     "send: subtitle provider request failed".to_string()
+                } else if refused_left_out {
+                    // safeFetch must not ask such a name again through the plugin, which checks no address.
+                    format!("send: {error} (refused addresses of this name left out)")
                 } else {
                     format!("send: {error}")
                 });
@@ -842,7 +915,8 @@ async fn harbor_fetch_inner(
         if !public_network_only {
             allow_local_network =
                 redirect_keeps_local_access(&current_url, &next_url, allow_local_network);
-            validate_target(&next_url, allow_local_network).await?;
+            checked_client = checked_target(&next_url, allow_local_network).await?;
+            refused_left_out |= checked_client.is_some();
         }
         let cross_origin = !same_origin(&current_url, &next_url);
         let had_body = body.is_some();
@@ -1055,6 +1129,7 @@ async fn harbor_fetch_inner(
     };
 
     if !retried
+        && !refused_left_out
         && needs_source_login(
             &retry_args,
             status,
@@ -2087,6 +2162,58 @@ mod tests {
         ] {
             assert!(allowed(url, &[ip]).is_empty(), "{url} {ip}");
         }
+    }
+
+    #[test]
+    fn a_name_with_a_refused_address_is_reached_at_its_others() {
+        let usable = |ips: &[&str]| {
+            let resolved = ips
+                .iter()
+                .map(|ip| std::net::SocketAddr::new(ip.parse().unwrap(), 7000))
+                .collect();
+            super::usable_addresses(resolved).map(|addresses| {
+                addresses
+                    .iter()
+                    .map(|address| address.ip().to_string())
+                    .collect::<Vec<_>>()
+            })
+        };
+        // What Windows answers for a PC's own name.
+        let pc = ["fe80::1", "192.168.1.20", "169.254.3.4"];
+        assert_eq!(usable(&pc), Some(vec!["192.168.1.20".to_string()]));
+        assert_eq!(usable(&["192.168.1.20", "1.1.1.1"]), None, "nothing to leave out");
+        assert_eq!(usable(&["127.0.0.1", "::1"]), Some(vec![]));
+        assert_eq!(usable(&["::ffff:127.0.0.1", "fd00::5"]), Some(vec!["fd00::5".to_string()]));
+        assert_eq!(usable(&[]), None);
+    }
+
+    #[test]
+    fn a_name_keeps_its_client_while_it_leads_to_the_same_addresses() {
+        let at = |ip: &str| std::net::SocketAddr::new(ip.parse().unwrap(), 7000);
+        let mut made = 0;
+        let mut kept = super::KeptClients(Vec::new());
+        let mut client = |host: &str, ips: &[&str]| {
+            let addresses = ips.iter().map(|ip| at(ip)).collect();
+            kept.get_or_make(host, addresses, |_| {
+                made += 1;
+                Ok(made)
+            })
+        };
+        assert_eq!(client("pc", &["192.168.1.20", "fd00::5"]), Ok(1));
+        assert_eq!(client("pc", &["fd00::5", "192.168.1.20"]), Ok(1), "another order");
+        assert_eq!(client("pc", &["192.168.1.21"]), Ok(2), "another address");
+        assert_eq!(client("nas", &["192.168.1.21"]), Ok(3), "another name");
+        assert_eq!(client("pc", &["192.168.1.21"]), Ok(2));
+        for n in 0..8 {
+            client(&format!("other{n}"), &["192.168.1.30"]).unwrap();
+        }
+        assert_eq!(client("pc", &["192.168.1.21"]), Ok(12), "only the last ones are kept");
+        assert_eq!(kept.0.len(), 8);
+        let order = vec![at("192.168.1.20"), at("10.8.0.2")];
+        let tried = super::KeptClients(Vec::new()).get_or_make("pc", order.clone(), |at| Ok(at.to_vec()));
+        assert_eq!(tried, Ok(order), "the system's order of trying them stays");
+        assert_eq!(kept.get_or_make("bad", vec![], |_| Err("no".into())), Err("no".to_string()));
+        assert_eq!(kept.0.len(), 8);
     }
 
     #[test]

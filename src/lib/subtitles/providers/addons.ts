@@ -11,6 +11,7 @@ import {
   type ProviderSubtitleFlags,
 } from "../provider-classification";
 import {
+  homeAddonSubtitleUrl,
   isHomeAddonSubtitleUrl,
   isLocalAddonSubtitleUrl,
   isSafeProviderSubtitleUrl,
@@ -41,6 +42,35 @@ type RawAddonSub = ProviderSubtitleFlags & {
   label?: string;
   addon?: string;
 };
+
+const TEXT_FIELDS = [
+  "id",
+  "lang",
+  "m",
+  "subtitleFileName",
+  "SubFormat",
+  "author",
+  "uploader",
+  "provider",
+  "source",
+  "name",
+  "label",
+  "addon",
+] as const;
+
+/** A row as the code below expects it. Addons send numbers as ids or leave other things in a field. */
+function readRow(row: unknown, asked: string): RawAddonSub | null {
+  const url = (row as RawAddonSub | null)?.url;
+  if (typeof url !== "string") return null;
+  const read = { ...(row as RawAddonSub), url: homeAddonSubtitleUrl(url, asked) };
+  for (const field of TEXT_FIELDS) {
+    const value: unknown = read[field];
+    if (typeof value === "number") read[field] = String(value);
+    else if (typeof value !== "string") delete (read as Partial<RawAddonSub>)[field];
+  }
+  if (!["number", "string"].includes(typeof read.fps)) delete read.fps;
+  return read;
+}
 
 function transportBase(transportUrl: string): string {
   return addonBaseUrl(transportUrl);
@@ -115,14 +145,15 @@ async function fetchAddonSubtitles(
     dlog(`[addons] ${addonName} returned ${res.status}`);
     return [];
   }
-  const data = (await res.json()) as { subtitles?: RawAddonSub[] };
-  const subtitles = Array.isArray(data?.subtitles) ? data.subtitles : [];
+  const data = (await res.json()) as { subtitles?: unknown };
+  const rows = Array.isArray(data?.subtitles) ? data.subtitles : [];
+  const subtitles = rows.map((row) => readRow(row, url)).filter((row) => row !== null);
   dlog(`[addons] ${addonName} returned ${subtitles.length} subtitles`);
   return subtitles;
 }
 
 function isUsable(row: RawAddonSub, addonBase: string): boolean {
-  if (!row.url || typeof row.url !== "string" || !isPlausibleLang(row.lang)) return false;
+  if (!row.url || !isPlausibleLang(row.lang)) return false;
   return (
     isLocalAddonSubtitleUrl(row.url, addonBase) ||
     isHomeAddonSubtitleUrl(row.url, addonBase) ||
@@ -297,7 +328,7 @@ export async function searchAddons(
       // Include addon name and index to ensure unique IDs across different addons
       const uniqueId = s.id
         ? `${addonName.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${s.id}`
-        : `${addonName.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${idx}`;
+        : `${addonName.toLowerCase().replace(/[^a-z0-9]/g, "-")}-row-${idx}`;
       const classification = classifyProviderSubtitleMetadata(s, [s.m, s.name, s.id, s.url]);
       out.push({
         id: uniqueId,

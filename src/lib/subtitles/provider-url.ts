@@ -1,4 +1,4 @@
-import { isLocalNetworkHostName } from "@/lib/local-network";
+import { HOME_ENDINGS, isLocalNetworkHostName } from "@/lib/local-network";
 
 /** Internal renderer-to-native policy marker. It must never be sent upstream. */
 export const SUBTITLE_PUBLIC_NETWORK_HEADER = "X-Harbor-Public-Network-Only";
@@ -72,8 +72,8 @@ function isPublicIpv6(segments: readonly number[]): boolean {
   return true;
 }
 
-/** Suffixes that public DNS never serves. */
-const HOME_SUFFIXES = [".local", ".lan", ".internal", ".home.arpa", ".home", ".localdomain"];
+/** Home endings that public DNS serves as well. */
+const ALSO_PUBLIC: readonly string[] = ["fritz.box", "easy.box", "ts.net"];
 
 function plainHost(hostname: string): string {
   return hostname
@@ -82,15 +82,15 @@ function plainHost(hostname: string): string {
     .toLowerCase();
 }
 
+function homeEndingOf(host: string): string | undefined {
+  return HOME_ENDINGS.find((ending) => host.endsWith(`.${ending}`));
+}
+
 export function isPublicNetworkHost(hostname: string): boolean {
   const host = plainHost(hostname);
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    HOME_SUFFIXES.some((suffix) => host.endsWith(suffix))
-  ) {
-    return false;
-  }
+  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  const ending = homeEndingOf(host);
+  if (ending && !ALSO_PUBLIC.includes(ending)) return false;
   const ipv4 = ipv4Octets(host);
   if (ipv4) return isPublicIpv4(ipv4);
   const ipv6 = ipv6Segments(host);
@@ -140,16 +140,44 @@ export function isLocalAddonSubtitleUrl(rawUrl: string, addonBase: string): bool
   }
 }
 
-/** Same origin as the user's own addon at an address that is neither public nor surely local, such as `nas` or a VPN address. */
+/** A name of one word, a home ending or an address from 100.64.0.0/10, which VPNs such as Tailscale give out. */
+function isHomeHost(hostname: string): boolean {
+  const host = plainHost(hostname);
+  if (host.includes(":") || isLocalNetworkHostName(host)) return false;
+  const ipv4 = ipv4Octets(host);
+  if (ipv4) return ipv4[0] === 100 && ipv4[1] >= 64 && ipv4[1] <= 127;
+  return !host.includes(".") || homeEndingOf(host) !== undefined;
+}
+
+function isPlainHttp(url: URL): boolean {
+  return /^https?:$/u.test(url.protocol) && !url.username && !url.password;
+}
+
+/** Same origin as the user's own addon at an address in the home network that is not surely local, such as `nas`. */
 export function isHomeAddonSubtitleUrl(rawUrl: string, addonBase: string): boolean {
   try {
     const url = new URL(rawUrl);
-    if (!/^https?:$/u.test(url.protocol) || url.username || url.password) return false;
-    const { hostname, origin } = new URL(addonBase);
-    if (isPublicNetworkHost(hostname) || isLocalNetworkHostName(hostname)) return false;
-    return url.origin === origin;
+    const base = new URL(addonBase);
+    return isPlainHttp(url) && isHomeHost(base.hostname) && url.origin === base.origin;
   } catch {
     return false;
+  }
+}
+
+/** An addon at home may link to itself by another name, so the address the user added takes its place. */
+export function homeAddonSubtitleUrl(rawUrl: string, addonBase: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const base = new URL(addonBase);
+    const atHome = ({ hostname }: URL) => isHomeHost(hostname) || isLocalNetworkHostName(hostname);
+    if (!isPlainHttp(url) || !atHome(url) || !atHome(base) || sameLocalOrigin(url, base)) {
+      return rawUrl;
+    }
+    if (url.protocol !== base.protocol || url.port !== base.port) return rawUrl;
+    url.hostname = base.hostname;
+    return url.href;
+  } catch {
+    return rawUrl;
   }
 }
 

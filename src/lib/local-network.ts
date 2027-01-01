@@ -1,3 +1,19 @@
+/** How names on a home network or a tailnet end. `log_privacy.rs` writes them out too. */
+export const HOME_ENDINGS = [
+  "local",
+  "localdomain",
+  "lan",
+  "home",
+  "internal",
+  "home.arpa",
+  "intranet",
+  "corp",
+  "fritz.box",
+  "easy.box",
+  "speedport.ip",
+  "ts.net",
+] as const;
+
 /**
  * Mirrors the Rust SSRF guard in `src-tauri/src/http_fetch.rs` (`is_blocked_ip`):
  * "local network" is exactly the set of targets `harbor_fetch` refuses unless the

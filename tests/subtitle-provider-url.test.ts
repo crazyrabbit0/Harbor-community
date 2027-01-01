@@ -46,6 +46,10 @@ test("provider subtitles accept only public HTTP(S) URLs", () => {
   assert.equal(isPublicNetworkHost("2606:4700:4700::1111"), true);
   assert.equal(isPublicNetworkHost("nas"), false, "one word only answers at home");
   assert.equal(isPublicNetworkHost("nas."), false);
+  assert.equal(isPublicNetworkHost("nas.home.arpa"), false);
+  assert.equal(isPublicNetworkHost("nas.speedport.ip"), false);
+  for (const name of ["nas.fritz.box", "nas.easy.box"])
+    assert.equal(isPublicNetworkHost(name), true, "public DNS serves this ending too");
 });
 
 test("provider result aggregation drops unsafe URLs before ranking", () => {

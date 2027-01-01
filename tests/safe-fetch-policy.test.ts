@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 // @ts-expect-error Node test types are intentionally outside the browser-only tsconfig.
 import test from "node:test";
+// @ts-expect-error Node test types are intentionally outside the browser-only tsconfig.
+import { readFileSync } from "node:fs";
 import {
   hasSensitiveRequestHeaders,
   isHarborFetchPolicyError,
@@ -43,6 +45,10 @@ test("plugin HTTP fallback preserves native fetch policy failures", () => {
     assert.equal(shouldFallbackToPluginHttp(message), false, message);
   }
   assert.equal(shouldFallbackToPluginHttp(new Error("send: offline")), true);
+  const pinned = "send: offline (refused addresses of this name left out)";
+  assert.equal(shouldFallbackToPluginHttp(pinned), false, "the plugin would ask the refused ones");
+  const native = readFileSync("src-tauri/src/http_fetch.rs", "utf8");
+  assert.ok(native.includes("(refused addresses of this name left out)"));
   const circular: Record<string, unknown> = {};
   circular.self = circular;
   assert.equal(shouldFallbackToPluginHttp(circular), true);

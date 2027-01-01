@@ -14,7 +14,11 @@ import { fetchSubtitlesIntoPlayer } from "../src/lib/subtitles/fetch-into-player
 import { searchAddons } from "../src/lib/subtitles/providers/addons.ts";
 import { prepareSubtitleForSave } from "../src/lib/subtitles/save-to-disk.ts";
 import { streamSubtitles } from "../src/lib/streams/stream-subtitles.ts";
+import { HOME_ENDINGS } from "../src/lib/local-network.ts";
+import { scrubText } from "../src/lib/diagnostics/scrub.ts";
+import { PRIVATE_HOST } from "../src/lib/diagnostics/scrub.ts";
 import {
+  homeAddonSubtitleUrl,
   isHomeAddonSubtitleUrl,
   isLocalAddonSubtitleUrl,
   isSafeProviderSubtitleUrl,
@@ -210,7 +214,7 @@ test("the local-addon trust path is wired through every fetch choke point", () =
   const resolve = read("src/lib/streams/resolve.ts");
   assert.match(resolve, /streamSubtitles\(stream\)/);
   const streamSeeds = read("src/lib/streams/stream-subtitles.ts");
-  assert.match(streamSeeds, /isLocalAddonSubtitleUrl\(s\.url, stream\.addonUrl\)/);
+  assert.match(streamSeeds, /isLocalAddonSubtitleUrl\(url, addonUrl\)/);
   assert.match(mpv, /allowLocalNetwork: subtitle\.trustedSource === true/);
   assert.match(bridge, /localTrusted: s\.trustedSource === true/);
 });
@@ -237,6 +241,13 @@ test("only an addon under a home network name serves subtitles from that same ad
     "http://media.home:7000",
     "http://media.localdomain:7000",
     "http://100.101.102.103:7000",
+    "http://nas.fritz.box:7000",
+    "http://nas.easy.box:7000",
+    "http://nas.speedport.ip:7000",
+    "http://nas.intranet:7000",
+    "http://nas.corp:7000",
+    "http://nas.tail1234.ts.net:7000",
+    "https://nas.tail1234.ts.net",
   ]) {
     assert.equal(isHomeAddonSubtitleUrl(`${base}/a.srt`, base), true, base);
     assert.equal(isLocalAddonSubtitleUrl(`${base}/a.srt`, base), false, "never this computer");
@@ -255,6 +266,11 @@ test("only an addon under a home network name serves subtitles from that same ad
     ["http://[fe80::1]:7000/a.srt", "http://[fe80::1]:7000"],
     ["blob:http://nas:7000/x", "http://nas:7000"],
     ["http://localhost:7000/a.srt", "http://localhost:7000"],
+    ["http://224.0.0.1:7000/a.srt", "http://224.0.0.1:7000"],
+    ["http://198.18.0.5:7000/a.srt", "http://198.18.0.5:7000"],
+    ["http://0.1.2.3:7000/a.srt", "http://0.1.2.3:7000"],
+    ["http://[2001:db8::1]:7000/a.srt", "http://[2001:db8::1]:7000"],
+    ["http://notfritz.box:7000/a.srt", "http://notfritz.box:7000"],
     ["file:///nas/a.srt", "http://nas:7000"],
     ["not a url", "http://nas:7000"],
   ])
@@ -484,4 +500,150 @@ test("mpv loads a stream's own subtitles from a home addon and no other home add
       [publicUrl, limited, false],
     ],
   );
+});
+
+test("a home addon's link to another address of its own machine loads from the addon's address", async () => {
+  for (const [base, link, loaded] of [
+    ["http://nas:7000", "http://192.168.1.20:7000/a.srt?x=1", "http://nas:7000/a.srt?x=1"],
+    ["http://nas:7000", "http://127.0.0.1:7000/a.srt", "http://nas:7000/a.srt"],
+    [
+      "http://nas.tail1234.ts.net:7000",
+      "http://nas:7000/a.srt",
+      "http://nas.tail1234.ts.net:7000/a.srt",
+    ],
+    ["http://192.168.1.20:7000", "http://nas:7000/a.srt", "http://192.168.1.20:7000/a.srt"],
+    ["http://127.0.0.1:7000", "http://192.168.1.20:7000/a.srt", "http://127.0.0.1:7000/a.srt"],
+    ["http://[fd00::5]:7000", "http://nas.local:7000/a.srt", "http://[fd00::5]:7000/a.srt"],
+  ]) {
+    assert.equal(homeAddonSubtitleUrl(link, base), loaded);
+    const [row] = await rowsFrom(base, link);
+    assert.equal(row?.url, loaded, `${link} from ${base}`);
+    assert.ok(row.homeNetwork || row.localTrusted);
+    const [own] = streamSubtitles({ subtitles: [{ url: link }] as never, addonUrl: base })!;
+    assert.equal(own.url, loaded);
+    assert.ok(own.homeNetwork || own.trustedSource);
+  }
+  for (const [base, link] of [
+    ["https://addon.example.com", "https://192.168.1.20/a.srt"],
+    ["http://nas.example.com:7000", "http://192.168.1.20:7000/a.srt"],
+    ["http://nas:7000", "http://192.168.1.20:8096/a.srt"],
+    ["http://nas:7000", "https://192.168.1.20:7000/a.srt"],
+    ["http://nas:7000", "http://me:secret@192.168.1.20:7000/a.srt"],
+    ["http://nas:7000", "file:///a.srt"],
+    ["http://nas:7000", "not a url"],
+  ]) {
+    assert.equal(homeAddonSubtitleUrl(link, base), link);
+    assert.deepEqual(await rowsFrom(base, link), [], `${link} from ${base}`);
+  }
+  const elsewhere = "http://cdn.example.com:7000/a.srt";
+  assert.equal(homeAddonSubtitleUrl(elsewhere, "http://nas:7000"), elsewhere);
+  const own = "http://localhost:7000/a.srt";
+  assert.equal(homeAddonSubtitleUrl(own, "http://127.0.0.1:7000"), own, "one and the same address");
+});
+
+async function rowsOf(subtitles: unknown[]) {
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ subtitles });
+  try {
+    const query = { imdbId: "tt100", langs: ["en"] };
+    return await searchAddons([addonAt("https://addon.example.com")], query, 5_000);
+  } finally {
+    globalThis.fetch = previous;
+  }
+}
+
+test("only 100.64.0.0/10 counts as a VPN's addresses", () => {
+  for (const [host, home] of [
+    ["100.63.255.1", false],
+    ["100.64.0.1", true],
+    ["100.127.255.1", true],
+    ["100.128.0.1", false],
+    ["101.64.0.1", false],
+  ] as const)
+    assert.equal(
+      isHomeAddonSubtitleUrl(`http://${host}:7000/a`, `http://${host}:7000`),
+      home,
+      host,
+    );
+});
+
+test("one odd row in an addon's reply costs no other row", async () => {
+  const good = { id: "good", url: "https://cdn.example.com/good.srt", lang: "eng", label: "Good" };
+  const odd = { id: "odd", url: "https://cdn.example.com/odd.srt", lang: "eng" };
+  const text = ["label", "author", "name", "m", "SubFormat", "subtitleFileName", "uploader"];
+  const more = ["provider", "source", "addon", "encoding", "fps", "fpsMilli", "forced", "id"];
+  for (const field of [...text, ...more])
+    for (const value of [31, { name: "x" }, { toString: 1, valueOf: 1 }, ["x"], null, true]) {
+      const rows = await rowsOf([{ ...odd, [field]: value }, good]);
+      assert.deepEqual(
+        rows.map((row) => row.url),
+        [odd.url, good.url],
+        `${field}: ${JSON.stringify(value)}`,
+      );
+      assert.equal(rows[1].label, "Good");
+    }
+  for (const row of [
+    null,
+    7,
+    "text",
+    [],
+    {},
+    { ...odd, lang: 7 },
+    { ...odd, lang: {} },
+    { ...odd, url: 7 },
+  ]) {
+    const rows = await rowsOf([row, good]);
+    assert.ok(
+      rows.some((found) => found.url === good.url),
+      JSON.stringify(row),
+    );
+  }
+  const [numbered] = await rowsOf([{ ...odd, id: 31, label: 7 }]);
+  assert.match(numbered.id, /-31$/);
+  assert.equal(numbered.label, "7");
+  const ids = (await rowsOf([odd, { ...good, id: {} }, { ...good, id: 1 }])).map((row) => row.id);
+  assert.equal(new Set(ids).size, 3, `a row without an id takes none of another: ${ids}`);
+});
+
+test("a stream's broken subtitle entries are left out", () => {
+  const url = "https://cdn.example.com/a.srt";
+  const subtitles = [null, { url: 7 }, { lang: "en" }, "text", { url, lang: "en" }] as never;
+  assert.deepEqual(
+    streamSubtitles({ subtitles })!.map((s) => s.url),
+    [url],
+  );
+  assert.equal(streamSubtitles({ subtitles: { url } as never }), undefined);
+  const odd = [
+    { url, lang: 31, id: 7 },
+    { url, lang: {}, id: [] },
+    { url, lang: null, id: true },
+  ] as never;
+  assert.deepEqual(
+    streamSubtitles({ subtitles: odd })!.map(({ lang, id }) => [lang, id]),
+    [
+      ["31", "7"],
+      [undefined, undefined],
+      [undefined, undefined],
+    ],
+  );
+});
+
+test("reports and subtitles know the same home endings as the native log filter", () => {
+  const native = readFileSync("src-tauri/src/log_privacy.rs", "utf8");
+  const endings = /private_host: Regex::new\(\s*r"[^"]*\(\?:([^)]+)\)/.exec(native)?.[1];
+  assert.deepEqual(endings?.replaceAll("\\.", ".").split("|").sort(), [...HOME_ENDINGS].sort());
+  // Outside an address these two read as code.
+  const plain = HOME_ENDINGS.filter((ending) => ending !== "home" && ending !== "internal");
+  const names = /private_name: Regex::new\(\s*r"[^"]*?\(\?:(local[^)]+)\)/.exec(native)?.[1];
+  assert.deepEqual(names?.replaceAll("\\.", ".").split("|").sort(), [...plain].sort());
+  for (const ending of HOME_ENDINGS)
+    assert.equal(
+      scrubText(`lookup of mybox.${ending} failed`),
+      `lookup of ${plain.includes(ending) ? "<local>" : `mybox.${ending}`} failed`,
+    );
+  for (const ending of HOME_ENDINGS) {
+    assert.ok(PRIVATE_HOST.test(`nas.${ending}`), ending);
+    assert.equal(isHomeAddonSubtitleUrl(`http://nas.${ending}/a`, `http://nas.${ending}`), true);
+    assert.equal(PRIVATE_HOST.test(`nas${ending.replace(".", "x")}.com`), false);
+  }
 });

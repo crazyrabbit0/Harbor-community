@@ -55,7 +55,7 @@ fn rules() -> &'static ScrubRules {
         socket_address: Regex::new(r"(?i)^(?:tcp|udp|tls)://[^/?#@]+$").unwrap(),
         // A machine's name on a home network or tailnet can identify the user.
         private_host: Regex::new(
-            r"(?i)^[^.\[]+\.?$|\.(?:local|localdomain|lan|home|internal|home\.arpa|fritz\.box|ts\.net)\.?$",
+            r"(?i)^[^.\[]+\.?$|\.(?:local|localdomain|lan|home|internal|home\.arpa|intranet|corp|fritz\.box|easy\.box|speedport\.ip|ts\.net)\.?$",
         )
         .unwrap(),
         // An encoded address, such as `mediaURL=` in a relative request path.
@@ -120,7 +120,7 @@ fn rules() -> &'static ScrubRules {
         .unwrap(),
         // `.home` and `.internal` read as code outside a URL, so only a URL's host is checked for those.
         private_name: Regex::new(
-            r"(?i)\b(?:[a-z0-9_-]{1,63}\.){1,8}(?:local|localdomain|lan|home\.arpa|fritz\.box|ts\.net)(\.?(?:[^\w.(-]|$))",
+            r"(?i)\b(?:[a-z0-9_-]{1,63}\.){1,8}(?:local|localdomain|lan|home\.arpa|intranet|corp|fritz\.box|easy\.box|speedport\.ip|ts\.net)(\.?(?:[^\w.(-]|$))",
         )
         .unwrap(),
         encoded_user_path: Regex::new(

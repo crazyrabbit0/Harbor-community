@@ -75,6 +75,10 @@ export function isHarborFetchPolicyError(error: unknown): boolean {
   return HARBOR_POLICY_ERROR.test(message);
 }
 
+/** The native side reached a name without its refused addresses, which the plugin would ask as well. */
+const REFUSED_LEFT_OUT = /refused addresses of this name left out/;
+
 export function shouldFallbackToPluginHttp(error: unknown, init?: RequestInit): boolean {
+  if (REFUSED_LEFT_OUT.test(error instanceof Error ? error.message : String(error))) return false;
   return !hasSensitiveRequestHeaders(init?.headers) && !isHarborFetchPolicyError(error);
 }

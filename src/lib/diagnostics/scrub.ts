@@ -1,3 +1,5 @@
+import { HOME_ENDINGS } from "../local-network";
+
 const REDACTED = "[REDACTED]";
 
 // Bundle origins only; Harbor's local servers on 127.0.0.1/localhost carry tokens in their URLs.
@@ -10,9 +12,22 @@ const FRAME_SUFFIX = /:\d+(?::\d+)?$/;
 const HAS_PATH = /^[a-z][a-z0-9+.-]*:\/\/[^/]+\/./i;
 const RANGE_PREFIX = "content-range: bytes ";
 
+function anyOf(endings: readonly string[]): string {
+  return endings.join("|").replaceAll(".", "\\.");
+}
+
 /** A machine's name on a home network or tailnet can identify the user, so reports don't carry it. */
-export const PRIVATE_HOST =
-  /^(?!localhost$|\[)[^.]+\.?$|\.(?:local|localdomain|lan|home|internal|home\.arpa|fritz\.box|ts\.net)\.?$/i;
+export const PRIVATE_HOST = new RegExp(
+  `^(?!localhost$|\\[)[^.]+\\.?$|\\.(?:${anyOf(HOME_ENDINGS)})\\.?$`,
+  "i",
+);
+
+// `.home` and `.internal` read as code outside a URL, so only a URL's host is checked for those.
+const PLAIN_ENDINGS = HOME_ENDINGS.filter((ending) => ending !== "home" && ending !== "internal");
+const PRIVATE_NAME = new RegExp(
+  `\\b(?:[a-z0-9_-]{1,63}\\.){1,8}(?:${anyOf(PLAIN_ENDINGS)})(\\.?(?:[^\\w.(-]|$))`,
+  "gi",
+);
 
 type Rule = [RegExp, string | ((match: string, ...groups: string[]) => string)];
 
@@ -144,11 +159,7 @@ const RULES: Rule[] = [
     /(^|[\s"'=([,;])(\\{2,4}(?:\?\\{1,2}UNC\\{1,2})?)[^\\/\s"'?.<][^\\/\s"']*(\\)/gim,
     (_m, before, root, after) => `${before}${root}<local>${after}`,
   ],
-  // `.home` and `.internal` read as code outside a URL, so only a URL's host is checked for those.
-  [
-    /\b(?:[a-z0-9_-]{1,63}\.){1,8}(?:local|localdomain|lan|home\.arpa|fritz\.box|ts\.net)(\.?(?:[^\w.(-]|$))/gi,
-    (_m, after) => `<local>${after}`,
-  ],
+  [PRIVATE_NAME, (_m, after) => `<local>${after}`],
   [
     /([A-Za-z]%3A(?:%5C|%2F)+Users(?:%5C|%2F)+|%2FUsers%2F|%2Fhome%2F)((?:(?!%2F|%5C)[^\\/\s"'])+)/gi,
     (_m, root) => `${root}<user>`,

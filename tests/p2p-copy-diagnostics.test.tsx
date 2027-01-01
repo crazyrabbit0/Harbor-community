@@ -11,18 +11,24 @@ import { serverUrlForReport } from "../src/lib/stremio-server.ts";
 
 const code = ts.transpileModule(
   readFileSync("src/views/settings/player-panel/p2p-advanced-section.tsx", "utf8"),
-  { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-    jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-  }},
+  {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true,
+    },
+  },
 ).outputText;
 
 const stub = () => null;
-const passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children);
+const passthrough = ({ children }: { children?: React.ReactNode }) =>
+  React.createElement("div", null, children);
 
 function fixture() {
   const dom = new JSDOM("<main id='test-root'></main>", {
-    url: "http://localhost:1420/", pretendToBeVisual: true,
+    url: "http://localhost:1420/",
+    pretendToBeVisual: true,
   });
   Object.assign(globalThis, {
     window: dom.window,
@@ -39,26 +45,39 @@ function fixture() {
   const dependencies: Record<string, unknown> = {
     react: React,
     "react/jsx-runtime": jsx,
-    "../icons": Object.fromEntries([
-      "Ban", "Check", "ClipboardCopy", "Clock", "FolderOpen",
-      "HardDrive", "Loader2", "RotateCcw", "ShieldCheck", "Trash2", "Zap",
-    ].map((name) => [name, stub])),
+    "../icons": Object.fromEntries(
+      [
+        "Ban",
+        "Check",
+        "ClipboardCopy",
+        "Clock",
+        "FolderOpen",
+        "HardDrive",
+        "Loader2",
+        "RotateCcw",
+        "ShieldCheck",
+        "Trash2",
+        "Zap",
+      ].map((name) => [name, stub]),
+    ),
     "@tauri-apps/api/path": { appCacheDir: async () => "", join: async () => "" },
     "@tauri-apps/plugin-dialog": { open: async () => null },
     "@tauri-apps/plugin-opener": { revealItemInDir: async () => {} },
-    "@/lib/settings": { useSettings: () => ({
-      settings: {
-        directTorrentStream: true,
-        torrentsDisabled: false,
-        p2pAutoConsent: true,
-        remoteStreamServerUrl,
-        remoteStreamServerStrict: false,
-        streamCacheDir: "",
-      },
-      update() {},
-      torrentEnginePolicyPending: false,
-      torrentEnginePolicyError: false,
-    }) },
+    "@/lib/settings": {
+      useSettings: () => ({
+        settings: {
+          directTorrentStream: true,
+          torrentsDisabled: false,
+          p2pAutoConsent: true,
+          remoteStreamServerUrl,
+          remoteStreamServerStrict: false,
+          streamCacheDir: "",
+        },
+        update() {},
+        torrentEnginePolicyPending: false,
+        torrentEnginePolicyError: false,
+      }),
+    },
     "@/lib/i18n": { useT: () => (text: string) => text },
     "@/lib/torrent/stremio-stream": {
       directTorrentEnabled: () => true,
@@ -67,10 +86,12 @@ function fixture() {
     },
     "@/lib/stremio-server": { serverUrlForReport },
     "@/lib/diagnostics/scrub": { scrubText },
-    "@/lib/clipboard-text": { copyText: async (text: string) => {
-      copies.push(text);
-      return copySucceeds;
-    } },
+    "@/lib/clipboard-text": {
+      copyText: async (text: string) => {
+        copies.push(text);
+        return copySucceeds;
+      },
+    },
     "@/lib/torrent/local-engine": {
       torrentEngineStatus: async () => {
         if (statusFails) throw Error("Engine unavailable");
@@ -82,18 +103,26 @@ function fixture() {
     },
     "../shared": { Section: passthrough, ToggleRow: stub },
     "../kit": {
-      SettingRow: ({ children, warn }: {
-        children?: React.ReactNode;
-        warn?: string;
-      }) => React.createElement("div", null,
-        warn ? React.createElement("p", { role: "alert" }, warn) : null, children),
+      SettingRow: ({ children, warn }: { children?: React.ReactNode; warn?: string }) =>
+        React.createElement(
+          "div",
+          null,
+          warn ? React.createElement("p", { role: "alert" }, warn) : null,
+          children,
+        ),
       SettingGroup: passthrough,
-      SettingsModal: ({ open, children, title }: {
-        open: boolean; children?: React.ReactNode; title?: string;
-      }) => open ? React.createElement("div", { role: "dialog", "aria-label": title }, children) : null,
-      ModalButton: ({ children, onClick }: {
-        children?: React.ReactNode; onClick?: () => void;
-      }) => React.createElement("button", { onClick }, children),
+      SettingsModal: ({
+        open,
+        children,
+        title,
+      }: {
+        open: boolean;
+        children?: React.ReactNode;
+        title?: string;
+      }) =>
+        open ? React.createElement("div", { role: "dialog", "aria-label": title }, children) : null,
+      ModalButton: ({ children, onClick }: { children?: React.ReactNode; onClick?: () => void }) =>
+        React.createElement("button", { onClick }, children),
       ROW_ACTION: "test-action",
       ROW_ACTION_DANGER: "test-danger",
     },
@@ -108,15 +137,24 @@ function fixture() {
   const component = exports.P2PPowerToolsSection;
   assert.ok(component);
   const root = createRoot(document.getElementById("test-root")!);
-  const button = (label: string) => Array.from(document.querySelectorAll("button")).find(
-    (item) => item.textContent?.trim() === label,
-  );
+  const button = (label: string) =>
+    Array.from(document.querySelectorAll("button")).find(
+      (item) => item.textContent?.trim() === label,
+    );
   return {
     copies,
-    setCopySucceeds(value: boolean) { copySucceeds = value; },
-    setStatusFails(value: boolean) { statusFails = value; },
-    setLastError(value: string) { lastError = value; },
-    setServer(value: string) { remoteStreamServerUrl = value; },
+    setCopySucceeds(value: boolean) {
+      copySucceeds = value;
+    },
+    setStatusFails(value: boolean) {
+      statusFails = value;
+    },
+    setLastError(value: string) {
+      lastError = value;
+    },
+    setServer(value: string) {
+      remoteStreamServerUrl = value;
+    },
     button,
     async render() {
       await React.act(async () => root.render(React.createElement(component)));
@@ -134,7 +172,6 @@ function fixture() {
       dom.window.close();
       delete (globalThis as { document?: Document }).document;
       delete (globalThis as { window?: Window }).window;
-
     },
   };
 }
@@ -149,12 +186,16 @@ test("P2P copy diagnostics uses shared native-aware copy helper and confirms suc
     assert.deepEqual(data.engine, { ready: true, dht_nodes: 77, port: 11480 });
     assert.equal(data.torrentsDisabled, false);
     assert.deepEqual(data.playbackPolicy, {
-      directTorrentEnabled: true, localTorrentAllowed: true, torrentsDisabled: false,
+      directTorrentEnabled: true,
+      localTorrentAllowed: true,
+      torrentsDisabled: false,
     });
     assert.equal(data.directTorrentStream, true);
     assert.ok(f.button("Copied"));
     assert.equal(document.querySelector('[role="dialog"]'), null);
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });
 
 test("blocked clipboard reveals selectable diagnostics instead of silently failing", async () => {
@@ -174,7 +215,9 @@ test("blocked clipboard reveals selectable diagnostics instead of silently faili
     await f.click("Copy diagnostics");
     assert.ok(f.button("Copied"));
     assert.equal(document.querySelector('[role="dialog"]'), null);
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });
 
 test("unavailable engine still produces actionable settings diagnostics", async () => {
@@ -186,7 +229,9 @@ test("unavailable engine still produces actionable settings diagnostics", async 
     assert.equal(JSON.parse(f.copies[0]).engine, null);
     assert.equal(JSON.parse(f.copies[0]).directTorrentStream, true);
     assert.ok(f.button("Copied"));
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });
 
 test("copied diagnostics name the server without its login", async () => {
@@ -197,7 +242,9 @@ test("copied diagnostics name the server without its login", async () => {
     await f.click("Copy diagnostics");
     assert.equal(JSON.parse(f.copies[0]).remoteStreamServerUrl, "http://<local>:11470/[REDACTED]");
     assert.doesNotMatch(f.copies[0], /secret|token/);
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });
 
 test("a server address that cannot be read is not copied as it is", () => {
@@ -214,6 +261,10 @@ test("a server address in the report says how it is reached, not where", () => {
     ["me:secret@nas:11470", "http://<local>:11470"],
     ["https://johns-nas.tail1234.ts.net/", "https://<local>"],
     ["http://192.0.2.7:11470/key-9f8a", "http://<ip>:11470/[REDACTED]"],
+    ["https://my-box.duckdns.org:11470", "https://<public>:11470"],
+    ["my-box.example.com/key-9f8a", "http://<public>/[REDACTED]"],
+    ["https://1-2-3-4.my-box.example.com", "https://<public>"],
+    ["https://my-box.stremio.rocks.example.com", "https://<public>"],
   ]) {
     assert.equal(serverUrlForReport(address), reported);
   }
@@ -227,5 +278,7 @@ test("copied diagnostics keep the engine's error without addresses", async () =>
     await f.click("Copy diagnostics");
     const { last_error } = JSON.parse(f.copies[0]).engine;
     assert.equal(last_error, "could not reach http://<local>:11470/[REDACTED]");
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });

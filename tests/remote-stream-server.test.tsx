@@ -109,8 +109,8 @@ test("a server's IP address inside its host name stays out of a report", () => {
       server.serverUrlForReport(`https://${ip}.519b6502d940.stremio.rocks:12470`),
       "https://<ip>.519b6502d940.stremio.rocks:12470",
     );
-  const named = "https://eu-1-2-3-4-5.example.com";
-  assert.equal(server.serverUrlForReport(named), named);
+  const named = "https://my-box.519b6502d940.stremio.rocks:12470";
+  assert.equal(server.serverUrlForReport(named), "https://<public>:12470");
 });
 
 test("a server that answers with an error is not ready", async () => {

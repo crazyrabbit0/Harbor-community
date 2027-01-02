@@ -5,7 +5,13 @@ import { gatherSubtitleAddons } from "@/lib/subtitles/addon-source";
 import { languageName } from "@/lib/subtitles/language";
 import { subtitleStreamFilename } from "@/lib/subtitles/provider-label";
 import { subtitleFileQuery } from "@/lib/subtitles/file-hints";
-import { rankSubtitleCandidates, searchSubtitles } from "@/lib/subtitles/search";
+import {
+  deduplicateAndRankSubtitleResults,
+  rankSubtitleCandidates,
+  searchSubtitles,
+} from "@/lib/subtitles/search";
+import { lookUpOtherTitles } from "@/lib/subtitles/other-titles";
+import { subtitleRowKey } from "@/lib/subtitles/result-rows";
 import { streamHintsOf } from "@/lib/subtitles/stream-hints";
 import { resolveAnimeSearchCoords } from "@/lib/subtitles/anime-numbering";
 import type { SubResult } from "@/lib/subtitles/types";
@@ -50,6 +56,11 @@ export function useSubtitleChoices(src: PlayerSrc) {
     setError(false);
     setResults(null);
     void (async () => {
+      const otherTitles = lookUpOtherTitles(
+        src.meta,
+        src.imdbIdVerified === true ? (src.imdbId ?? null) : null,
+        settings.tmdbKey,
+      );
       let addons: Addon[] = [];
       try {
         addons = await gatherSubtitleAddons(authKey);
@@ -88,7 +99,7 @@ export function useSubtitleChoices(src: PlayerSrc) {
               ? (src.episode?.imdbEpisode ?? src.episode?.episode)
               : src.episode?.episode,
         };
-        const r = await searchSubtitles(
+        const found = await searchSubtitles(
           {
             imdbId: src.imdbId ?? (src.meta.id?.startsWith("tt") ? src.meta.id : undefined),
             stremioId: src.meta.id,
@@ -123,9 +134,14 @@ export function useSubtitleChoices(src: PlayerSrc) {
             },
           },
         );
+        await otherTitles;
         if (!cancelled) {
           setSearched(number);
-          setResults(r);
+          setResults(
+            otherTitles
+              ? deduplicateAndRankSubtitleResults(found, preferredLangs, streamHintsOf(src, number))
+              : found,
+          );
           setLoading(false);
         }
       } catch {
@@ -163,11 +179,11 @@ export function useSubtitleChoices(src: PlayerSrc) {
     }));
   }, [results]);
 
-  const bestId = useMemo(() => {
+  const bestKey = useMemo(() => {
     if (!results?.length) return null;
     const ranked = rankSubtitleCandidates(results, preferredLangs, streamHintsOf(src, searched));
-    return ranked[0]?.id ?? null;
+    return ranked[0] ? subtitleRowKey(ranked[0]) : null;
   }, [results, preferredLangs, src, searched]);
 
-  return { loading, error, results, groups, bestId };
+  return { loading, error, results, groups, bestKey };
 }

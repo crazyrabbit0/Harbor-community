@@ -12,6 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { PlayerBridge, PlayerSnapshot } from "@/lib/player/bridge";
 import { normalizeLang } from "@/lib/subtitles/language";
 import { fetchSubtitlesIntoPlayer } from "@/lib/subtitles/fetch-into-player";
+import { lookUpOtherTitles, otherTitlesOf } from "@/lib/subtitles/other-titles";
 import { streamHintsOf } from "@/lib/subtitles/stream-hints";
 import { subtitleStreamFilename } from "@/lib/subtitles/provider-label";
 import { subtitleFileQuery } from "@/lib/subtitles/file-hints";
@@ -130,38 +131,33 @@ export function useTrackAutoload(params: {
   const [resolvedImdbId, setResolvedImdbId] = useState<string | null>(null);
   const [resolvedImdbVerified, setResolvedImdbVerified] = useState(false);
   const [resolutionSettled, setResolutionSettled] = useState(false);
+  const otherTitlesRef = useRef<Promise<void> | null>(null);
+  const [namesFound, setNamesFound] = useState(0);
   useEffect(() => {
     setResolvedImdbId(null);
     setResolvedImdbVerified(false);
     setResolutionSettled(false);
-    if (src.imdbId) {
-      setResolvedImdbId(src.imdbId);
-      setResolvedImdbVerified(src.imdbIdVerified === true);
-      setResolutionSettled(true);
-      return;
-    }
-    const raw = src.meta.id ?? "";
-    if (raw.startsWith("tt")) {
-      setResolvedImdbId(raw);
-      setResolvedImdbVerified(true);
-      setResolutionSettled(true);
-      return;
-    }
-    if (!settings.tmdbKey) {
-      setResolutionSettled(true);
-      return;
-    }
     let cancelled = false;
-    tmdbImdbId(settings.tmdbKey, raw)
-      .then((id) => {
-        if (cancelled) return;
-        setResolvedImdbId(id);
-        setResolvedImdbVerified(!!id);
-        setResolutionSettled(true);
-      })
-      .catch(() => {
-        if (!cancelled) setResolutionSettled(true);
+    const settle = (id: string | null, verified: boolean) => {
+      if (cancelled) return;
+      setResolvedImdbId(id);
+      setResolvedImdbVerified(verified);
+      setResolutionSettled(true);
+      const lookup = lookUpOtherTitles(src.meta, verified ? id : null, settings.tmdbKey);
+      otherTitlesRef.current = lookup;
+      void lookup?.then(() => {
+        if (!cancelled) setNamesFound((count) => count + 1);
       });
+    };
+    const raw = src.meta.id ?? "";
+    if (src.imdbId) settle(src.imdbId, src.imdbIdVerified === true);
+    else if (raw.startsWith("tt")) settle(raw, true);
+    else if (!settings.tmdbKey) settle(null, false);
+    else
+      tmdbImdbId(settings.tmdbKey, raw).then(
+        (id) => settle(id, !!id),
+        () => settle(null, false),
+      );
     return () => {
       cancelled = true;
     };
@@ -289,7 +285,7 @@ export function useTrackAutoload(params: {
       },
     });
     return () => publishSubtitleSearch(null);
-  }, [refreshReady, refreshing, initialSearches, lastAdded, generated, src]);
+  }, [refreshReady, refreshing, initialSearches, lastAdded, generated, src, namesFound]);
 
   const movieHashRef = useRef<{
     url: string;
@@ -313,7 +309,7 @@ export function useTrackAutoload(params: {
       stremioId: src.meta.id ?? null,
       filename: subtitleStreamFilename(src) ?? null,
       release: streamHintsOf(src).release ?? null,
-      otherTitles: src.meta.alternateTitles ?? null,
+      otherTitles: otherTitlesOf(src.meta),
       releaseGroup: src.streamRef?.releaseGroup ?? null,
       labels: src.streamRef?.title ?? src.streamRef?.parsedTitle ?? null,
       source: src.streamRef?.source ?? null,
@@ -324,7 +320,7 @@ export function useTrackAutoload(params: {
       ...(coords ? { searchSeason: coords.searchSeason, searchEpisode: coords.searchEpisode } : {}),
     });
     return () => publishSubtitleContext(null);
-  }, [resolutionSettled, resolvedImdbId, resolvedImdbVerified, src]);
+  }, [resolutionSettled, resolvedImdbId, resolvedImdbVerified, src, namesFound]);
 
   const autoSubLoadKeyRef = useRef<string | null>(null);
   const autoSubStagesRef = useRef(new Set<string>());
@@ -440,7 +436,7 @@ export function useTrackAutoload(params: {
           stremioId: src.meta.id ?? null,
           filename: subtitleStreamFilename(src) ?? null,
           release: streamHintsOf(src).release ?? null,
-          otherTitles: src.meta.alternateTitles ?? null,
+          otherTitles: otherTitlesOf(src.meta),
           releaseGroup: src.streamRef?.releaseGroup ?? null,
           labels: src.streamRef?.title ?? src.streamRef?.parsedTitle ?? null,
           source: src.streamRef?.source ?? null,
@@ -495,6 +491,7 @@ export function useTrackAutoload(params: {
         season: searchSeason,
         episode: searchEpisode,
         ...streamFile,
+        otherTitles: otherTitlesRef.current,
         durationSec: snapRef.current.durationSec,
         getAudioMap: () => {
           const index = snapRef.current.audioTracks.findIndex((track) => track.selected);

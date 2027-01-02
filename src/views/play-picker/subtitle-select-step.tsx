@@ -9,6 +9,7 @@ import { takeUpTvFocus } from "@/lib/keyboard-navigation";
 import { languageName } from "@/lib/subtitles/language";
 import { subtitleLoadMetadataOf } from "@/lib/subtitles/provider-label";
 import { saveSubtitleToDisk } from "@/lib/subtitles/save-to-disk";
+import { subtitleRowKey } from "@/lib/subtitles/result-rows";
 import type { SubResult } from "@/lib/subtitles/types";
 import { useT } from "@/lib/i18n";
 import { subtitleClassificationLabels } from "@/lib/subtitles/classification-labels";
@@ -35,7 +36,7 @@ export function SubtitleSelectStep({
 }) {
   const t = useT();
   const fs = useWindowFullscreen();
-  const { loading, error, results, groups, bestId } = useSubtitleChoices(src);
+  const { loading, error, results, groups, bestKey } = useSubtitleChoices(src);
   const [selected, setSelected] = useState<Selection>(null);
   const [activeLang, setActiveLang] = useState<string>("all");
   const inited = useRef(false);
@@ -43,14 +44,14 @@ export function SubtitleSelectStep({
   useEffect(() => {
     if (loading || inited.current) return;
     inited.current = true;
-    if (bestId) {
-      setSelected(bestId);
-      const g = groups.find((gr) => gr.items.some((it) => it.id === bestId));
+    if (bestKey) {
+      setSelected(bestKey);
+      const g = groups.find((gr) => gr.items.some((it) => subtitleRowKey(it) === bestKey));
       setActiveLang(g?.langKey ?? "all");
     } else {
       setSelected("off");
     }
-  }, [loading, bestId, groups]);
+  }, [loading, bestKey, groups]);
 
   useCloseOnBack(true, onCancel);
 
@@ -65,7 +66,7 @@ export function SubtitleSelectStep({
       onStart({ ...src, subtitlePreselect: { off: true } });
       return;
     }
-    const r = results?.find((x) => x.id === selected);
+    const r = results?.find((x) => subtitleRowKey(x) === selected);
     if (r) {
       onStart({
         ...src,
@@ -149,7 +150,7 @@ export function SubtitleSelectStep({
                     icon={<Flag language={g.langDisplay} size="sm" showLabel={false} />}
                     label={g.langDisplay}
                     count={g.items.length}
-                    dot={g.items.some((it) => it.id === selected)}
+                    dot={g.items.some((it) => subtitleRowKey(it) === selected)}
                   />
                 ))}
               </aside>
@@ -179,11 +180,11 @@ export function SubtitleSelectStep({
                     <div className="mt-1 flex flex-col gap-1.5">
                       {visible.map((r) => (
                         <TrackRow
-                          key={r.id}
+                          key={subtitleRowKey(r)}
                           result={r}
-                          selected={r.id === selected}
-                          isBest={r.id === bestId}
-                          onPick={() => setSelected(r.id)}
+                          selected={subtitleRowKey(r) === selected}
+                          isBest={subtitleRowKey(r) === bestKey}
+                          onPick={() => setSelected(subtitleRowKey(r))}
                         />
                       ))}
                     </div>

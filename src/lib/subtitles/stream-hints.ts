@@ -1,5 +1,6 @@
 import { absoluteNumberPastSeason } from "@/lib/episode-absolute";
 import type { PlayerSrc } from "@/lib/view";
+import { otherTitlesOf } from "./other-titles";
 import {
   detectSource,
   groupInLabels,
@@ -41,7 +42,7 @@ export function streamHintsOf(
   const number = searched?.episode != null && episode?.imdbEpisode == null ? searched : own;
   return {
     title: meta.name ?? null,
-    otherTitles: meta.alternateTitles ?? null,
+    otherTitles: otherTitlesOf(meta),
     release: streamRef?.resolvedFilename?.trim() || labels,
     releaseGroup: streamRef?.releaseGroup ?? null,
     labels,

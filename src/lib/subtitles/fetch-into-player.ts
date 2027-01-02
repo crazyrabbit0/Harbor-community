@@ -91,6 +91,8 @@ export type SubFetchParams = {
   skipUrls?: Set<string>;
   /** Found by an earlier search but not loaded; they load now only when they match the file's hash. */
   passedOverUrls?: Set<string>;
+  /** The lookup of the title's other names. The search starts without it, choosing what to load does not. */
+  otherTitles?: Promise<void> | null;
   isActive: () => boolean;
 };
 
@@ -232,7 +234,7 @@ export async function fetchSubtitlesIntoPlayer(
 ): Promise<SubFetchResult> {
   const deep = p.deep === true;
   const enabled = p.settings.subProvidersEnabled ?? {};
-  const hints = streamHintsOf(p.src, p);
+  let hints = streamHintsOf(p.src, p);
   const consumed = new Set<SubResult>();
   const attemptedUrls = new Set(p.skipUrls ?? []);
   let selected: SubResult | null = null;
@@ -301,7 +303,9 @@ export async function fetchSubtitlesIntoPlayer(
     );
   };
 
-  let progressiveQueue = Promise.resolve();
+  let progressiveQueue = Promise.resolve(p.otherTitles).then(() => {
+    hints = streamHintsOf(p.src, p);
+  });
   const queuePartial = (found: SubResult[]) => {
     const partial = open(found);
     progressiveQueue = progressiveQueue.then(async () => {

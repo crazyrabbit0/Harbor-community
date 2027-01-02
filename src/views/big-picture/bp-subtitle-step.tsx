@@ -6,6 +6,7 @@ import { SFX } from "@/lib/sfx";
 import { languageName } from "@/lib/subtitles/language";
 import { subtitleLoadMetadataOf } from "@/lib/subtitles/provider-label";
 import { subtitleClassificationLabels } from "@/lib/subtitles/classification-labels";
+import { subtitleRowKey } from "@/lib/subtitles/result-rows";
 import type { SubResult } from "@/lib/subtitles/types";
 import type { PlayerSrc } from "@/lib/view";
 import { useSubtitleChoices } from "@/views/play-picker/hooks/use-subtitle-choices";
@@ -30,7 +31,7 @@ export function BpSubtitleStep({
   onCancel: () => void;
 }) {
   const t = useBpT();
-  const { loading, error, results, groups, bestId } = useSubtitleChoices(src);
+  const { loading, error, results, groups, bestKey } = useSubtitleChoices(src);
   const [selected, setSelected] = useState<Selection>(null);
   const [activeLang, setActiveLang] = useState("all");
   const inited = useRef(false);
@@ -39,14 +40,14 @@ export function BpSubtitleStep({
   useEffect(() => {
     if (loading || inited.current) return;
     inited.current = true;
-    if (bestId) {
-      setSelected(bestId);
-      const g = groups.find((gr) => gr.items.some((it) => it.id === bestId));
+    if (bestKey) {
+      setSelected(bestKey);
+      const g = groups.find((gr) => gr.items.some((it) => subtitleRowKey(it) === bestKey));
       setActiveLang(g?.langKey ?? "all");
     } else {
       setSelected("off");
     }
-  }, [loading, bestId, groups]);
+  }, [loading, bestKey, groups]);
 
   useEffect(() => {
     const prev = currentBpFocus(document.querySelector<HTMLElement>("[data-bp-root]"));
@@ -70,7 +71,7 @@ export function BpSubtitleStep({
       onStart({ ...src, subtitlePreselect: { off: true } });
       return;
     }
-    const r = results?.find((x) => x.id === selected);
+    const r = results?.find((x) => subtitleRowKey(x) === selected);
     if (r) {
       onStart({
         ...src,
@@ -186,7 +187,7 @@ export function BpSubtitleStep({
         )}
         {visible.map((r) => (
           <div
-            key={r.id}
+            key={subtitleRowKey(r)}
             data-bp-row
             data-bp-scroll-x
             style={{ containIntrinsicSize: "auto 96px" }}
@@ -194,10 +195,10 @@ export function BpSubtitleStep({
             <BpTrackRow
               label={r.title || languageName(r.lang)}
               detail={trackDetail(r, t)}
-              best={r.id === bestId}
+              best={subtitleRowKey(r) === bestKey}
               bestLabel={t("Best match")}
-              selected={r.id === selected}
-              onPick={() => setSelected(r.id)}
+              selected={subtitleRowKey(r) === selected}
+              onPick={() => setSelected(subtitleRowKey(r))}
               icon={<Flag language={languageName(r.lang)} size="md" showLabel={false} />}
             />
           </div>

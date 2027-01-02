@@ -730,3 +730,54 @@ test("automatic loading judges an anime episode by the number that was searched"
   );
   assert.equal(result.selected?.url, found.url);
 });
+
+test("a search starts at once while loading waits for the title's other names", async () => {
+  const meta: { id: string; type: string; name: string; alternateTitles?: string[] } = {
+    id: "tt124",
+    type: "movie",
+    name: "Film",
+  };
+  let named = () => {};
+  const otherTitles = new Promise<void>((resolve) => {
+    named = () => {
+      meta.alternateTitles = ["Der Film"];
+      resolve();
+    };
+  });
+  let searched = false;
+  const added: string[] = [];
+  const running = fetchSubtitlesIntoPlayer(
+    {
+      bridge: {
+        addSubtitle: async (url: string) => {
+          added.push(url);
+          return true;
+        },
+      } as never,
+      src: { url: "https://media.test/film.mkv", meta } as never,
+      settings: { subProvidersEnabled: {} } as never,
+      addons: [],
+      langs: ["en"],
+      searchImdbId: "tt124",
+      candidateIds: ["tt124"],
+      durationSec: 120,
+      deep: true,
+      isActive: () => true,
+      otherTitles,
+    },
+    {
+      search: async (_query, options) => {
+        searched = true;
+        options.onPartial?.([top], 1);
+        return [top, fallback];
+      },
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(searched, true);
+  assert.deepEqual(added, []);
+  named();
+  const { hints } = await running;
+  assert.deepEqual(added.sort(), [fallback.url, top.url]);
+  assert.deepEqual(hints.otherTitles, ["Der Film"]);
+});

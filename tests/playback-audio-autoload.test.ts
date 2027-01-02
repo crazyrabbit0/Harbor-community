@@ -95,6 +95,7 @@ async function fixture(
     },
     "@/lib/subtitles/file-hints": { subtitleFileQuery: () => ({}) },
     "@/lib/subtitles/stream-hints": { streamHintsOf: () => ({}) },
+    "@/lib/subtitles/other-titles": { lookUpOtherTitles: () => null, otherTitlesOf: () => null },
     "@/components/player/subtitle-menu/subtitle-search-store": { publishSubtitleSearch() {} },
     "@/components/player/subtitle-menu/subtitle-context-store": { publishSubtitleContext() {} },
     "@/lib/player-prefs": {

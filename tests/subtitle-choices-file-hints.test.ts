@@ -4,12 +4,15 @@ import { flushPromises, hookHarness } from "./helpers/hook-harness.ts";
 import * as providerLabel from "../src/lib/subtitles/provider-label.ts";
 import * as streamHints from "../src/lib/subtitles/stream-hints.ts";
 import * as fileHints from "../src/lib/subtitles/file-hints.ts";
+import { subtitleRowKey } from "../src/lib/subtitles/result-rows.ts";
 import type { SubSearchQuery } from "../src/lib/subtitles/types.ts";
 
-function choicesHarness(coords: object | null = null) {
+function choicesHarness(coords: object | null = null, titles: Promise<void> | null = null) {
   const ranked: unknown[][] = [];
   const searchHints: Array<{ title?: string | null; season?: number | null }> = [];
   const queries: SubSearchQuery[] = [];
+  const lookups: unknown[][] = [];
+  const listed: unknown[][] = [];
   const harness = hookHarness(
     "src/views/play-picker/hooks/use-subtitle-choices.ts",
     "useSubtitleChoices",
@@ -20,10 +23,21 @@ function choicesHarness(coords: object | null = null) {
       "@/lib/subtitles/provider-label": providerLabel,
       "@/lib/subtitles/file-hints": fileHints,
       "@/lib/subtitles/stream-hints": streamHints,
+      "@/lib/subtitles/other-titles": {
+        lookUpOtherTitles: (...args: unknown[]) => {
+          lookups.push(args);
+          return titles;
+        },
+      },
+      "@/lib/subtitles/result-rows": { subtitleRowKey },
       "@/lib/subtitles/search": {
         rankSubtitleCandidates: (...args: unknown[][]) => {
           ranked.push(args);
           return args[0];
+        },
+        deduplicateAndRankSubtitleResults: (...args: unknown[][]) => {
+          listed.push(args);
+          return [...args[0]].reverse();
         },
         searchSubtitles: async (
           query: SubSearchQuery,
@@ -31,7 +45,10 @@ function choicesHarness(coords: object | null = null) {
         ) => {
           queries.push(query);
           searchHints.push(opts.streamHints);
-          return [{ id: "a", lang: "en" }];
+          return [
+            { id: "a", lang: "en" },
+            { id: "b", lang: "en" },
+          ];
         },
       },
       "@/lib/subtitles/anime-numbering": { resolveAnimeSearchCoords: async () => coords },
@@ -48,7 +65,7 @@ function choicesHarness(coords: object | null = null) {
       "@/lib/streams/stream-ids": { buildStreamIds: () => ["tt100"] },
     },
   );
-  return { harness, queries, ranked, searchHints };
+  return { harness, queries, ranked, searchHints, lookups, listed };
 }
 
 const labels = {
@@ -90,6 +107,45 @@ test("the subtitle step before playback sends the file's hash and size", async (
   await flushPromises();
   assert.equal(run.queries[0].videoHash, "8e245d9679d31e12");
   assert.equal(run.queries[0].videoSize, 652_174_912);
+});
+
+test("the subtitle step before playback searches at once and ranks by the title's other names", async () => {
+  let finish = () => {};
+  const run = choicesHarness(null, new Promise((resolve) => (finish = resolve)));
+  const src = {
+    url: "https://addon.test/play/opaque",
+    meta: { id: "tt100", type: "movie", name: "Movie" },
+    streamRef: labels,
+  };
+  const ids = () => run.harness.render(src).results?.map((row: { id: string }) => row.id) ?? null;
+  assert.equal(ids(), null);
+  await flushPromises();
+  assert.equal(run.queries.length, 1);
+  assert.equal(ids(), null, "the list waits for the names");
+  finish();
+  await flushPromises();
+  assert.deepEqual(ids(), ["b", "a"]);
+  assert.equal(run.listed.length, 1);
+  assert.deepEqual(run.listed[0].slice(1), [["English"], run.searchHints[0]]);
+
+  const known = choicesHarness();
+  known.harness.render(src);
+  await flushPromises();
+  assert.equal(known.listed.length, 0, "nothing to rank again without a lookup");
+});
+
+test("the subtitle step before playback looks names up only by an IMDb id that is sure", async () => {
+  for (const sure of [true, false, undefined]) {
+    const run = choicesHarness();
+    run.harness.render({
+      url: "https://addon.test/play/opaque",
+      meta: { id: "kitsu:1", type: "series", name: "Show" },
+      imdbId: "tt200",
+      imdbIdVerified: sure,
+    });
+    await flushPromises();
+    assert.equal(run.lookups[0][1], sure ? "tt200" : null);
+  }
 });
 
 test("the best subtitle before playback is judged by the number the providers use", async () => {

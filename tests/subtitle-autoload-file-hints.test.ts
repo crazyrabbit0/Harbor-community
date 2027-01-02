@@ -15,6 +15,7 @@ import * as language from "../src/lib/subtitles/language";
 import * as providerLabel from "../src/lib/subtitles/provider-label";
 import * as fileHints from "../src/lib/subtitles/file-hints";
 import * as streamHints from "../src/lib/subtitles/stream-hints";
+import * as otherTitles from "../src/lib/subtitles/other-titles";
 import type { StreamHints } from "../src/lib/subtitles/stream-hints";
 import { subtitleSearchHints } from "../src/lib/subtitles/search-query";
 import * as autoloadRun from "../src/lib/subtitles/autoload-run";
@@ -42,6 +43,8 @@ async function fixture(options: {
   captions?: { discovering: boolean; tracks: TrackInfo[]; picks: (string | null)[] };
   movieHash?: MovieHash | Promise<MovieHash>;
   coords?: { mode: string; season?: number; episode?: number };
+  /** What the lookup of the title's other names waits for and finds. */
+  titles?: { lookup: Promise<void>; names: string[]; askedBy?: unknown[] };
   /** Keeps the first search running until it resolves. */
   firstSearch?: Promise<void>;
   addons?: Array<{ transportUrl: string; manifest: { id: string; name: string } }>;
@@ -104,6 +107,15 @@ async function fixture(options: {
     "@/lib/subtitles/provider-label": providerLabel,
     "@/lib/subtitles/file-hints": fileHints,
     "@/lib/subtitles/stream-hints": streamHints,
+    "@/lib/subtitles/other-titles": options.titles
+      ? {
+          lookUpOtherTitles: (_meta: unknown, imdbId: unknown) => {
+            options.titles!.askedBy?.push(imdbId);
+            return options.titles!.lookup;
+          },
+          otherTitlesOf: () => options.titles!.names,
+        }
+      : otherTitles,
     "@/components/player/subtitle-menu/subtitle-search-store": {
       publishSubtitleSearch: (state: Published | null) => {
         if (state) search = state;
@@ -448,6 +460,49 @@ test("the manual search gets the file's real name and keeps the labels only for 
     }
   } finally {
     await f.dispose();
+  }
+});
+
+test("the search starts at once and the title's other names follow", async () => {
+  let finish = () => {};
+  const lookup = new Promise<void>((resolve) => (finish = resolve));
+  const names: string[] = [];
+  const f = await fixture({ titles: { lookup, names } });
+  try {
+    const src = movie(labels);
+    await f.render(src, true);
+    assert.equal(f.fetches.length, 1);
+    assert.equal(f.fetches[0].otherTitles, lookup);
+    assert.deepEqual(latest(f)?.otherTitles, []);
+    const before = f.contexts.length;
+    const shown = f.hints();
+    names.push("Der Film");
+    finish();
+    await f.render(src, true);
+    assert.ok(f.contexts.length > before, "the panel is told");
+    assert.notEqual(f.hints(), shown, "the track list too");
+    assert.deepEqual(latest(f)?.otherTitles, ["Der Film"]);
+    assert.equal(f.fetches.length, 1, "nothing is asked twice");
+    await f.render(
+      { ...src, url: "https://addon.test/other", meta: { ...src.meta, id: "tt101" } },
+      true,
+    );
+    assert.equal(f.fetches.length, 2);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("the player looks other names up only by an IMDb id that is sure", async () => {
+  for (const sure of [true, false]) {
+    const askedBy: unknown[] = [];
+    const f = await fixture({ titles: { lookup: Promise.resolve(), names: [], askedBy } });
+    try {
+      await f.render({ ...movie(labels), imdbId: "tt200", imdbIdVerified: sure }, true);
+      assert.deepEqual([...new Set(askedBy)], [sure ? "tt200" : null]);
+    } finally {
+      await f.dispose();
+    }
   }
 });
 

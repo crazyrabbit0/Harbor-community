@@ -388,7 +388,9 @@ export async function searchSubdl(
   }
 
   const data = (await response.json().catch(() => null)) as SubdlResponse | null;
-  if (!data || data.status === false) return data?.error ? null : [];
+  if (!data) return null;
+  if (data.status === false)
+    return !data.error || /can't find/i.test(String(data.error)) ? [] : null;
   const rows = Array.isArray(data.subtitles) ? (data.subtitles as SubdlRow[]) : [];
   const results = Array.isArray(data.results) ? (data.results as SubdlResult[]) : [];
   const wanted = new Set(wantedLangs(q));

@@ -677,17 +677,20 @@ test("a plain request that hangs holds usable file-matched rows back only for a 
   assert.deepEqual(rows, ["matched"]);
 });
 
+const byTitle = { ...query, title: "Inception" };
+
 async function unanswered(
   t: { mock: { method: (...args: any[]) => { mock: { restore: () => void } } } },
   reply: (url: string) => Promise<Response>,
   more: object = {},
   timers?: { tick: (ms: number) => void },
+  asked: typeof query = query,
 ) {
   let count = 0;
   // safeFetch reads the page's host, without which it refuses every public address.
   Object.assign(globalThis, { window: { location: { hostname: "tauri.localhost" } } });
   const fetch = t.mock.method(globalThis, "fetch", reply);
-  const search = searchSubtitles(query, {
+  const search = searchSubtitles(asked, {
     ...options,
     providers: { addons: true, opensubtitles: true },
     ...more,
@@ -727,13 +730,26 @@ test("a search says so when a source did not answer", async (t) => {
     providers: { addons: false, opensubtitles: false, wyzie: true },
   };
   for (const reply of failures) assert.ok((await unanswered(t, reply, wyzie)) > 0, `${reply}`);
-  const refused = (message: string) => () =>
-    Promise.resolve(Response.json({ code: 400, message }, { status: 400 }));
+  const refused =
+    (message: string, status = 400) =>
+    () =>
+      Promise.resolve(Response.json({ code: status, message }, { status }));
   for (const message of ["No subtitles found", "No matching release found"])
-    assert.equal(await unanswered(t, refused(message), wyzie), 0, message);
+    for (const status of [400, 404])
+      assert.equal(await unanswered(t, refused(message, status), wyzie), 0, message);
   assert.ok((await unanswered(t, refused("Invalid source"), wyzie)) > 0);
-  const extra = { userAgent: "Harbor", netAllowed: false, enabled: { podnapisi: true } };
-  assert.ok((await unanswered(t, nothing, { extra })) > 0, "a source that is not asked");
+  const sources = (enabled: object, netAllowed: boolean) => ({
+    providers: { addons: false, opensubtitles: false },
+    extra: { userAgent: "Harbor", netAllowed, enabled, subdlApiKey: "key" },
+  });
+  const subdl = sources({ podnapisi: false, subdl: true }, false);
+  assert.ok((await unanswered(t, nothing, subdl)) > 0, "a source that is not asked");
+  const closed = sources({ podnapisi: true, subdl: false }, true);
+  const silent = () => new Promise<Response>(() => {});
+  assert.equal(await unanswered(t, failures[0], closed, undefined, byTitle), 0);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  for (const timeoutMs of [7_000, 9_000])
+    assert.equal(await unanswered(t, silent, { ...closed, timeoutMs }, t.mock.timers, byTitle), 0);
 });
 
 test("a source that is still silent at the time limit did not answer", async (t) => {

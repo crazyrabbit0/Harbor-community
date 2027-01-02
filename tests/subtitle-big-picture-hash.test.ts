@@ -787,6 +787,24 @@ test("the TV search joins a providers' number that arrives where the buttons alr
   }
 });
 
+test("only the TV's Search button goes past what the sources answered earlier", async () => {
+  const p = await panel();
+  try {
+    p.calls[0].resolve([row("a")]);
+    await p.flush();
+    await p.press("Search");
+    await p.render(hashed);
+    p.calls[1].resolve([row("a")]);
+    await p.flush();
+    assert.deepEqual(
+      p.calls.map((call) => call.opts.extra?.bypassCache),
+      [false, true, false],
+    );
+  } finally {
+    await p.dispose();
+  }
+});
+
 test("a TV search that not every source answered does not call the title empty", async () => {
   const p = await panel();
   try {
@@ -801,6 +819,37 @@ test("a TV search that not every source answered does not call the title empty",
     assert.doesNotMatch(p.text(), /didn't answer/);
     assert.match(p.text(), /No subtitles found\. Try another title above/);
   } finally {
+    await p.dispose();
+  }
+});
+
+test("the title on the TV typed another way is asked for again like the Search button does", async () => {
+  titleLookup = Promise.resolve([{ imdbId: "tt100", type: "movie", name: "Movie" }]);
+  const p = await panel();
+  try {
+    p.calls[0].resolve([]);
+    await p.flush();
+    await p.press("key");
+    await p.press("Search");
+    titleLookup = Promise.resolve([]);
+    p.calls[1].resolve([]);
+    await p.flush();
+    await p.press("key");
+    await p.press("Search");
+    titleLookup = Promise.resolve([{ imdbId: "tt100", type: "movie", name: "Movie" }]);
+    await p.press("key");
+    await p.press("Searching…");
+    assert.deepEqual(
+      p.calls.map((call) => [call.query.imdbId, call.opts.extra?.bypassCache]),
+      [
+        ["tt100", false],
+        ["tt100", true],
+        ["tt200", false],
+        ["tt100", false],
+      ],
+    );
+  } finally {
+    titleLookup = Promise.resolve([]);
     await p.dispose();
   }
 });

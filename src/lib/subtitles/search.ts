@@ -90,9 +90,9 @@ export async function searchSubtitles(
   });
   const tmo = opts.timeoutMs ?? SUBTITLE_PROVIDER_TIMEOUT_MS;
   const { onUnanswered } = opts;
-  const inTime = async (rows: Promise<SubResult[]>, ms: number) => {
+  const inTime = async (rows: Promise<SubResult[]>, ms: number, silent = onUnanswered) => {
     const answer = await withSubtitleTimeout<SubResult[] | null>(rows, ms, null);
-    if (!answer) onUnanswered?.();
+    if (!answer) silent?.();
     return answer ?? [];
   };
   const tasks: Array<{ name: string; p: Promise<SubResult[]> }> = [];
@@ -126,11 +126,13 @@ export async function searchSubtitles(
   if (extraCtx) {
     const extraTimeout = extraCtx.timeoutMs ?? tmo;
     for (const source of pickSources(providerQuery, extraCtx)) {
+      // Podnapisi closed in March 2026, so its silence says nothing about a title.
+      const silent = source.id === "podnapisi" ? () => {} : onUnanswered;
       tasks.push({
         name: `extra:${source.id}`,
         p: inTime(
           searchExtraSubSources(providerQuery, extraCtx, [source]).then((aggregate) => {
-            if (aggregate.degraded.length > 0) onUnanswered?.();
+            if (aggregate.degraded.length > 0) silent?.();
             return aggregate.all.map((candidate) =>
               toSubResult(
                 candidate,
@@ -143,6 +145,7 @@ export async function searchSubtitles(
             );
           }),
           extraTimeout + 500,
+          silent,
         ),
       });
     }

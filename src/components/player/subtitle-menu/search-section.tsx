@@ -161,6 +161,8 @@ export function SearchSection(
   const [filtersOpen, setFiltersOpen] = useState(restorable?.filtersOpen ?? true);
   const [addons, setAddons] = useState<Addon[] | null>(null);
   const [addonsLoading, setAddonsLoading] = useState(true);
+  // Set by the Search button, which goes past what was kept.
+  const askAgain = useRef(false);
   const lastAutoSearchKey = useRef<string | null>(null);
   const lastAutoTitleKey = useRef<string | null>(null);
   const searchSeq = useRef(0);
@@ -193,9 +195,13 @@ export function SearchSection(
     };
   };
 
-  const cacheKeyFor = (tgt: TitleTarget, filename?: string | null, withHash = true) =>
+  // `withLate` counts what can still arrive for the same file: its hash and the title's other names.
+  const cacheKeyFor = (tgt: TitleTarget, filename?: string | null, withLate = true) =>
     subtitleSearchCacheKey({
-      rankedBy: hintsFor(tgt, isPlayingTarget(tgt, playingTarget) ? playbackContext : null),
+      rankedBy: {
+        ...hintsFor(tgt, isPlayingTarget(tgt, playingTarget) ? playbackContext : null),
+        ...(withLate ? {} : { otherTitles: null }),
+      },
       ...tgt,
       filename,
       scope: cacheScope(),
@@ -203,7 +209,7 @@ export function SearchSection(
         ? [
             playbackContext?.stremioId ?? "",
             ...(playbackContext?.candidateIds ?? []),
-            withHash ? (playbackContext?.videoHash ?? "") : "",
+            withLate ? (playbackContext?.videoHash ?? "") : "",
           ]
         : [],
     });
@@ -263,8 +269,8 @@ export function SearchSection(
     [],
   );
 
-  const run = (tgt: TitleTarget, keepRows = false) => {
-    const search = runSearch(tgt, keepRows);
+  const run = (tgt: TitleTarget, keepRows = false, pressed = false) => {
+    const search = runSearch(tgt, keepRows, pressed);
     activeSearch.current = search.catch(() => {});
     return search;
   };
@@ -279,7 +285,7 @@ export function SearchSection(
   };
 
   // `keepRows` searches in the background and merges what it finds in once, so the list changes only one time.
-  const runSearch = async (tgt: TitleTarget, keepRows: boolean) => {
+  const runSearch = async (tgt: TitleTarget, keepRows: boolean, pressed: boolean) => {
     const seq = ++searchSeq.current;
     if (!keepRows) {
       setLoading(true);
@@ -315,6 +321,7 @@ export function SearchSection(
           subdlApiKey: settings.subdlApiKey || null,
           subsourceApiKey: settings.subsourceApiKey || null,
           enabled: { subdl: enabled.subdl === true, subsource: enabled.subsource === true },
+          bypassCache: pressed,
         },
       };
       searchOpts.onPartial = (partial, stillFetching) => {
@@ -376,7 +383,7 @@ export function SearchSection(
 
   useEffect(() => {
     if (addons === null || addonsLoading || lookupSeq.current === searchSeq.current) return;
-    if (!target.imdbId && !target.title) {
+    if (!target.imdbId && !target.title && !askAgain.current) {
       setLoading(false);
       return;
     }
@@ -385,14 +392,15 @@ export function SearchSection(
     const key = cacheKeyFor(target, playing?.filename);
     if (lastAutoSearchKey.current === key) return;
     lastAutoSearchKey.current = key;
-    // The same title gaining the file's hash refines the running or shown search; anything else replaces it.
+    // The same title gaining such a detail refines the running or shown search; anything else replaces it.
     const titleKey = cacheKeyFor(target, playing?.filename, false);
     const fileDetailsOnly =
       lastAutoTitleKey.current === titleKey && (loading || (shownRowsRef.current?.length ?? 0) > 0);
     lastAutoTitleKey.current = titleKey;
-    const cached = scope.credentialBound
-      ? null
-      : readSubtitleSearchCacheEntry(searchCache.get(key));
+    const pressed = askAgain.current;
+    askAgain.current = false;
+    const cached =
+      pressed || scope.credentialBound ? null : readSubtitleSearchCacheEntry(searchCache.get(key));
     if (cached) {
       ++searchSeq.current;
       setLoading(false);
@@ -401,7 +409,7 @@ export function SearchSection(
       setSomeSilent(false);
       return;
     }
-    void (fileDetailsOnly ? refine(target) : run(target));
+    void (fileDetailsOnly ? refine(target) : run(target, false, pressed));
   }, [addons, addonsLoading, target, playingTarget, playbackContext, settings]);
 
   useEffect(() => {
@@ -423,13 +431,14 @@ export function SearchSection(
   }, [query, suggestOpen]);
 
   /** Leaves the search to the effect above, so a title is asked for once or comes from the cache. */
-  const searchTitle = (next: TitleTarget) => {
+  const searchTitle = (next: TitleTarget, pressed = false) => {
+    askAgain.current = pressed;
     searchSeq.current += 1;
     lastAutoSearchKey.current = null;
     lastAutoTitleKey.current = null;
     setLoading(true);
     showRows(null);
-    setTarget(next);
+    setTarget({ ...next });
   };
 
   const pickCandidate = (c: TitleCandidate) => {
@@ -451,10 +460,10 @@ export function SearchSection(
 
   const runFromQuery = async () => {
     setSuggestOpen(false);
-    if (query.trim() === subtitleSearchLabel(target)) return run(target);
+    if (query.trim() === subtitleSearchLabel(target)) return searchTitle(target, true);
     const parsed = parseTitleQuery(query);
     if (parsed.title.length < 2) {
-      void run(target);
+      searchTitle(target, true);
       return;
     }
     setLoading(true);
@@ -484,8 +493,8 @@ export function SearchSection(
           episode: parsed.episode,
         };
     const next = countedLikePlaying(found, playingTarget);
-    searchTitle(next);
     setIsOverride(!isPlayingTarget(next, playingTarget));
+    searchTitle(next, isPlayingTarget(next, target));
   };
 
   const changeEp = (patch: Partial<Pick<TitleTarget, "season" | "episode">>) => {

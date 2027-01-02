@@ -11,6 +11,8 @@ import {
 } from "./sub-sources";
 
 const BASE = "https://api.gestdown.info";
+/** Codes that Gestdown writes in another way. It answers 423 for one it does not know. */
+const OWN_CODES: Record<string, string> = { tl: "fil" };
 
 type GestSub = {
   subtitleId?: string;
@@ -56,7 +58,7 @@ export const gestdownSource: SubSource = {
     const out: SourceSubCandidate[] = [];
     let unanswered = false;
     for (const code of codes.length ? codes : ["en"]) {
-      const url = `${BASE}/subtitles/get/${showId}/${q.season}/${q.episode}/${encodeURIComponent(code)}`;
+      const url = `${BASE}/subtitles/get/${showId}/${q.season}/${q.episode}/${encodeURIComponent(OWN_CODES[code] ?? code)}`;
       let res: Response;
       try {
         res = await safeFetch(url, {
@@ -66,7 +68,6 @@ export const gestdownSource: SubSource = {
         unanswered = true;
         continue;
       }
-      if (res.status === 423) return null;
       if (res.status === 429) {
         markRateLimited("gestdown", 30);
         return null;

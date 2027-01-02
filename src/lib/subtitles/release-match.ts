@@ -169,7 +169,7 @@ const COMPAT: Partial<Record<SourceClass, Partial<Record<SourceClass, number>>>>
 
 /** What ends a file name after a dash without being a group. */
 const NO_GROUP =
-  /^(?:(?:WEB|HD|TV|SAT|DVD)?DLRIP|(?:HDTV|TV|SAT|CAM)RIP|[EM]?SUBS?|(?:DVD|BD|WEB)?SCR|SCREENER|SAMPLE|HDCAM|CAM|HDTS|HD(?:MA|HRA)|H?SBS|H?OU|3D|TELESYNC|(?:TRUE)?FRENCH|GERMAN|ITALIAN|SPANISH|RUSSIAN|DUTCH|HINDI|LATINO|VOSTFR|\d+[PI]?|\d+X\d+|S\d+E\d+|E\d+|LANGUAGES?|LAT|ITA|FRA|FRE|GER|DEU|SPA|ESP|POR|RUS|JPN|KOR|HIN|TAMIL|TELUGU|KOREAN|JAPANESE|CHINESE|POLISH|TURKISH|[XH]26[45]|HEVC|AVC|AV1|XVID|DIVX|\d+BIT|HDR\w*|SDR|HLG|DOVI|AAC\d*|E?AC3|DDP?\d*|DTS\w*|TRUEHD|ATMOS|FLAC|OPUS|MP[34]|MKV|AVI|SRT|ASS|SSA|VTT|SUBS?|WEB(?:DL|RIP)?|DL|RIP|HD|HI|RAY|BLURAY|BDRIP|BRRIP|HDRIP|DVD\d?|DVDRIP|HDTV|REMUX|(?:CD|DVD|DISC|PART)\d|PROPER|REPACK|INTERNAL|EXTENDED|UNCUT|UNRATED|THEATRICAL|REMASTERED|IMAX|MULTI|DUAL|AUDIO|VIDEO|DUBBED|SDH|ENG|ENGLISH)$/;
+  /^(?:(?:WEB|HD|TV|SAT|DVD)?DLRIP|(?:HDTV|TV|SAT|CAM)RIP|[EM]?SUBS?|(?:DVD|BD|WEB)?SCR|SCREENER|SAMPLE|HDCAM|CAM|HDTS|HD(?:MA|HRA)|H?SBS|H?OU|3D|TELESYNC|(?:TRUE)?FRENCH|GERMAN|ITALIAN|SPANISH|RUSSIAN|DUTCH|HINDI|LATINO|VOSTFR|\d+[PI]?|\d+X\d+|S\d+E\d+|E\d+|LANGUAGES?|LAT|ITA|FRA|FRE|GER|DEU|SPA|ESP|POR|RUS|JPN|KOR|HIN|TAMIL|TELUGU|KOREAN|JAPANESE|CHINESE|POLISH|TURKISH|[XH]26[45]|HEVC|AVC|AV1|XVID|DIVX|\d+BIT|HDR\w*|SDR|HLG|DOVI|AAC\d*|E?AC3|DDP?\d*|DTS\w*|TRUEHD|ATMOS|FLAC|OPUS|MP[34]|MKV|AVI|SRT|ASS|SSA|VTT|SUBS?|WEB(?:DL|RIP)?|DL|RIP|HD|HI|RAY|BLURAY|BDRIP|BRRIP|HDRIP|DVD\d?|DVDRIP|HDTV|REMUX|(?:CD|DVD|DISC|PART)\d|PILOT|FINALE|V?I{2,3}|PROPER|REPACK|INTERNAL|EXTENDED|UNCUT|UNRATED|THEATRICAL|REMASTERED|IMAX|MULTI|DUAL|AUDIO|VIDEO|DUBBED|SDH|ENG|ENGLISH)$/;
 
 /** Sites that put their name into the releases of others, with the end of their address. */
 const UPLOADER = /^(?:EZTVX?(?:[A-Z]{2})?|TGX|RARTV|RARBG(?:TO|COM))$/;
@@ -184,7 +184,7 @@ export function groupOf(name: string | null | undefined): string | null {
 
 const EPISODE_MARK = /(?:^|[^a-z0-9])(?:s\d{1,2}[ ._-]*e\d{1,4}|\d{1,2}x\d{1,3})(?!\d)/i;
 const TAG =
-  /(?<![a-z0-9])(?:\d{3,4}[pi]|4k|uhd|web(?:-?(?:dl|rip))?|blu-?ray|b[dr]-?rip|hdtv|dvd(?:-?rip)?|remux|[xh][. ]?26[45]|hevc|xvid)(?![a-z0-9])/i;
+  /(?<![a-z0-9])(?:\d{3,4}[pi]|4k|uhd|web(?:-?(?:dl|rip))?|blu-?ray|b[dr]-?rip|hd-?(?:tv|rip|cam|ts)|(?:tv|sat|cam)-?rip|dvd-?(?:rip|[r59])?|remux|[xh][. ]?26[45]|hevc|xvid)(?![a-z0-9])/i;
 const FIRST_TAG = new RegExp(`(?<![a-z0-9])(?:19|20)\\d\\d(?![a-z0-9])|${TAG.source}`, "i");
 
 /** A file name from its first tag on. Before it, a listed group can also be a word of the episode's title. */

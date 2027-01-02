@@ -133,7 +133,7 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
   }, [authKey]);
 
   const runSearch = useCallback(
-    async (tgt: BpSubtitleTarget, background: boolean) => {
+    async (tgt: BpSubtitleTarget, background: boolean, pressed: boolean) => {
       const mine = ++seq.current;
       const keepRows = background && (resultsRef.current?.length ?? 0) > 0;
       if (!keepRows) {
@@ -172,6 +172,7 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
           subdlApiKey: settings.subdlApiKey || null,
           subsourceApiKey: settings.subsourceApiKey || null,
           enabled: { subdl: enabled.subdl === true, subsource: enabled.subsource === true },
+          bypassCache: pressed,
         },
         onUnanswered: () => {
           silent = true;
@@ -209,8 +210,8 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
     [addons, home, settings, props.playing, showRows],
   );
   const run = useCallback(
-    (tgt: BpSubtitleTarget, background = false) => {
-      const search = runSearch(tgt, background);
+    (tgt: BpSubtitleTarget, background = false, pressed = false) => {
+      const search = runSearch(tgt, background, pressed);
       activeSearch.current = search.catch(() => {});
       return search;
     },
@@ -269,10 +270,10 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
   const latest = useRef({ target, home, run });
   latest.current = { target, home, run };
   const submit = useCallback(async () => {
-    if (query.trim() === subtitleSearchLabel(target)) return run(target);
+    if (query.trim() === subtitleSearchLabel(target)) return run(target, false, true);
     const parsed = parseTitleQuery(query);
     if (parsed.title.length < 2) {
-      void run(target);
+      void run(target, false, true);
       return;
     }
     setSearching(true);
@@ -300,7 +301,7 @@ export function BpSubtitleFind(props: BpSubtitleFindProps) {
     setTarget(next);
     setOverride(!sameTarget(next, playing));
     // Without the addons yet, the first search above does it once they are in.
-    if (ranOnce.current) await search(next);
+    if (ranOnce.current) await search(next, false, sameTarget(next, shown));
   }, [query, run, showRows, target]);
 
   const changeEp = (patch: Partial<BpSubtitleTarget>) => {

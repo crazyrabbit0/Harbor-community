@@ -56,35 +56,37 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
+async function keptAnswer(key: string, now: number): Promise<SourceSubCandidate[] | null> {
+  const mem = memCache.get(key);
+  if (mem && mem.expires > now) return mem.value;
+  const stored = await persist.load?.(key).catch(() => null);
+  if (!stored || stored.expires <= now) return null;
+  memCache.set(key, stored);
+  return stored.value;
+}
+
 async function cachedSearch(
   source: SubSource,
   q: SubSearchQuery,
   ctx: ProviderCtx,
+  timeoutMs: number,
 ): Promise<SourceSubCandidate[] | null> {
   const key = subtitleSourceCacheKey(source, q);
   const now = Date.now();
-  if (!ctx.bypassCache) {
-    const mem = memCache.get(key);
-    if (mem && mem.expires > now) return mem.value;
-    if (persist.load) {
-      const p = await persist.load(key).catch(() => null);
-      if (p && p.expires > now) {
-        memCache.set(key, p);
-        return p.value;
-      }
-    }
-  }
-  if (ctx.netAllowed === false) return null;
-  if (isRateLimited(source.id)) return null;
-  const fresh = await source.search(q, ctx).catch(() => null);
-  if (fresh === null) return null;
-  const entry: CacheEntry = {
-    expires: now + (fresh.length ? POS_TTL_MS : NEG_TTL_MS),
-    value: fresh,
-  };
-  memCache.set(key, entry);
-  if (persist.save) void persist.save(key, entry).catch(() => {});
-  return fresh;
+  const kept = await withTimeout(keptAnswer(key, now), timeoutMs);
+  if (kept && !ctx.bypassCache) return kept;
+  // A source that fails when it is asked again does not take away what it found before.
+  const unanswered = kept?.length ? kept : null;
+  if (ctx.netAllowed === false) return unanswered;
+  if (isRateLimited(source.id)) return unanswered;
+  const fresh = source.search(q, ctx).then((value) => {
+    if (!value) return null;
+    const entry: CacheEntry = { expires: now + (value.length ? POS_TTL_MS : NEG_TTL_MS), value };
+    memCache.set(key, entry);
+    if (persist.save) void persist.save(key, entry).catch(() => {});
+    return value;
+  });
+  return (await withTimeout(fresh, now + timeoutMs - Date.now())) ?? unanswered;
 }
 
 function scoreCandidate(c: SourceSubCandidate, preferred: string[]): number {
@@ -168,7 +170,7 @@ export async function searchExtraSubSources(
 ): Promise<AggregateSubResult> {
   const chosen = sources ?? pickSources(q, ctx);
   const timeout = ctx.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const tasks = chosen.map((s) => ({ id: s.id, p: withTimeout(cachedSearch(s, q, ctx), timeout) }));
+  const tasks = chosen.map((s) => ({ id: s.id, p: cachedSearch(s, q, ctx, timeout) }));
   const settled = await Promise.all(tasks.map((t) => t.p));
   const all: SourceSubCandidate[] = [];
   const degraded: SubProviderId[] = [];

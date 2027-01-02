@@ -2,7 +2,12 @@
 import assert from "node:assert/strict";
 // @ts-expect-error Node test types are intentionally outside the browser-only tsconfig.
 import test from "node:test";
-import { parseRelease, releaseAffinity } from "../src/lib/subtitles/release-match.ts";
+import {
+  detectGroup,
+  groupInLabels,
+  parseRelease,
+  releaseAffinity,
+} from "../src/lib/subtitles/release-match.ts";
 import {
   compareSubtitleMatch,
   rankSubtitleCandidates,
@@ -571,4 +576,27 @@ test("only the first other titles are looked for", () => {
   assert.equal(streamTagsOf({ title: "Film", otherTitles, release }).source, "webdl");
   const sooner = otherTitles.slice(1);
   assert.equal(streamTagsOf({ title: "Film", otherTitles: sooner, release }).source, null);
+});
+
+test("a label line with an older source tag names the group too", () => {
+  for (const [line, group] of [
+    ["The.Godfather.PAL.DVDr-LotM", "LOTM"],
+    ["Movie.2024.HDRip.AC3-EVO", "EVO"],
+    ["Movie.2024.HDCAM-C1NEM4", "C1NEM4"],
+    ["Show.S01E02.TVRip-GRP", "GRP"],
+    ["Movie.DVD9-GRP", "GRP"],
+  ])
+    assert.equal(groupInLabels(`${line}\n👤 12 💾 1.2 GB ⚙️ TGx`), group, line);
+  assert.equal(groupInLabels("The Movie-Night\n⚙️ TGx"), null);
+});
+
+test("an episode's title or a part's number behind a dash is no group", () => {
+  for (const name of [
+    "Breaking Bad S1E01-Pilot.mp4",
+    "Show.S01E10-Finale.mkv",
+    "The-Godfather-III.mkv",
+    "Rocky-VII.mkv",
+  ])
+    assert.equal(detectGroup(name), null, name);
+  assert.equal(detectGroup("Show.S01E01.Pilot.1080p.WEB.h264-ETHEL.mkv"), "ETHEL");
 });

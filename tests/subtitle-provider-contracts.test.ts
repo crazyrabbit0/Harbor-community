@@ -18,6 +18,15 @@ const providerContext = {
   subsourceApiKey: "subsource-secret",
 };
 
+test("a title that SubDL does not know is an answer and another error is none", async () => {
+  const reply = (error: string) =>
+    searchSubdl({ imdbId: "tt1234567", type: "movie", langs: ["en"] }, providerContext, async () =>
+      Response.json({ status: false, error }),
+    );
+  assert.deepEqual(await reply("can't find movie or tv"), []);
+  assert.equal(await reply("invalid api key"), null);
+});
+
 test("SubDL v1 sends the release filename and maps the exact unpacked episode", async () => {
   let requestedUrl = "";
   const fetchImpl: typeof fetch = async (input) => {

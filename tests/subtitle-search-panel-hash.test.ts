@@ -31,6 +31,7 @@ const settings = {
 
 let titleLookup: Promise<unknown[]> = Promise.resolve([]);
 let typedEpisode: object = {};
+let foundTitle: object | null = null;
 let addonList: Promise<unknown[]> = Promise.resolve([]);
 let listHints: unknown;
 let listKeyShown: unknown;
@@ -67,7 +68,7 @@ async function panel(video: object = { metaImdbId: "tt100", metaTitle: "Movie" }
     },
     "@/lib/subtitles/provider-label": providerLabel,
     "@/lib/subtitles/title-search": {
-      bestCandidate: () => null,
+      bestCandidate: () => foundTitle,
       parseTitleQuery: (title: string) => ({ title, ...typedEpisode }),
       searchTitleCandidates: () => titleLookup,
     },
@@ -1073,10 +1074,37 @@ test("a title without subtitles is not asked for again within a minute", async (
     assert.equal(p.calls.length, 4, "the button always asks");
     p.calls[3].resolve([]);
     await p.flush();
+    const before = p.calls.length;
+    await p.searchFor("Silent");
+    p.calls[before].opts.onUnanswered?.();
+    p.calls[before].resolve([]);
+    await p.flush();
+    assert.match(document.body.textContent ?? "", /didn't answer/);
+    assert.equal(await look("Nothing"), 0);
+    assert.doesNotMatch(document.body.textContent ?? "", /didn't answer/, "a kept answer is one");
     await look("Another", [row("b")]);
     t.mock.timers.tick(60_000);
     assert.equal(await look("Nothing"), 1);
     assert.equal(await look("Something"), 0, "rows are kept longer");
+  } finally {
+    await p.dispose();
+  }
+});
+
+test("only the Search button goes past what the sources answered earlier", async () => {
+  contextStore.publishSubtitleContext(playing);
+  const p = await panel();
+  try {
+    p.calls[0].resolve([row("a")]);
+    await p.flush();
+    await p.pressSearch();
+    await React.act(async () => contextStore.publishSubtitleContext(hashed));
+    p.calls[1].resolve([row("a")]);
+    await p.flush();
+    assert.deepEqual(
+      p.calls.map((call) => call.opts.extra?.bypassCache),
+      [false, true, false],
+    );
   } finally {
     await p.dispose();
   }
@@ -1117,6 +1145,174 @@ test("rows that only a filter hides are counted while the filters are folded awa
     await press("[aria-label='Toggle filters']");
     await press("[data-chip='Forced only']");
     assert.deepEqual(p.shown(), ["a"]);
+  } finally {
+    await p.dispose();
+  }
+});
+
+test("the shown title typed another way is asked for again like the Search button does", async () => {
+  contextStore.publishSubtitleContext(playing);
+  const p = await panel();
+  try {
+    p.calls[0].resolve([]);
+    await p.flush();
+    foundTitle = { imdbId: "tt100", type: "movie", name: "Movie" };
+    await p.searchFor("movie");
+    assert.equal(p.calls.length, 2);
+    assert.equal(p.calls[1].query.filename, playing.filename);
+    p.calls[1].resolve([row("a")]);
+    await p.flush();
+    assert.deepEqual(p.shown(), ["a"]);
+    foundTitle = null;
+    await p.searchFor("Other");
+    assert.deepEqual(
+      p.calls.map((call) => call.opts.extra?.bypassCache),
+      [false, true, false],
+    );
+    foundTitle = { imdbId: "tt100", type: "movie", name: "Movie" };
+    await p.searchFor("movie");
+    assert.equal(p.calls.length, 3, "another title than the shown one may come from the cache");
+    assert.deepEqual(p.shown(), ["a"]);
+  } finally {
+    foundTitle = null;
+    await p.dispose();
+  }
+});
+
+test("the shown title typed again is searched with what arrived during its lookup", async () => {
+  const movie = { imdbId: "tt100", type: "movie", name: "Movie" };
+  let answer: (rows: unknown[]) => void = () => {};
+  let addonsIn: (addons: unknown[]) => void = () => {};
+  const lookUp = () => (titleLookup = new Promise((resolve) => (answer = resolve)));
+  contextStore.publishSubtitleContext(playing);
+  foundTitle = movie;
+  try {
+    for (const typed of ["movie", "Movie"]) {
+      addonList = new Promise((resolve) => (addonsIn = resolve));
+      lookUp();
+      const early = await panel({ metaImdbId: "tt100", metaTitle: "Movie" });
+      try {
+        await early.searchFor(typed);
+        addonsIn([{ manifest: { id: "a" } }]);
+        await early.flush();
+        answer([]);
+        await early.flush();
+        assert.deepEqual(
+          early.calls.map((call) => [call.opts.addons?.length, call.opts.extra?.bypassCache]),
+          [[1, true]],
+          typed,
+        );
+      } finally {
+        await early.dispose();
+        addonList = Promise.resolve([]);
+        contextStore.publishSubtitleContext(playing);
+      }
+    }
+    const p = await panel();
+    try {
+      p.calls[0].resolve([row("a")]);
+      await p.flush();
+      lookUp();
+      await p.searchFor("movie");
+      await React.act(async () => contextStore.publishSubtitleContext(hashed));
+      answer([]);
+      await p.flush();
+      assert.equal(p.calls.at(-1)!.query.videoHash, hashed.videoHash);
+      assert.equal(p.calls.length, 2);
+    } finally {
+      await p.dispose();
+    }
+    foundTitle = { imdbId: "tt500", type: "series", name: "Show" };
+    typedEpisode = { season: 1, episode: 5 };
+    contextStore.publishSubtitleContext({ ...playing, searchSeason: 1, searchEpisode: 5 });
+    const show = await panel({ metaImdbId: "tt500", metaTitle: "Show", season: 1, episode: 5 });
+    try {
+      show.calls[0].resolve([row("five")]);
+      await show.flush();
+      lookUp();
+      await show.searchFor("show");
+      await React.act(async () =>
+        contextStore.publishSubtitleContext({ ...playing, searchSeason: 1, searchEpisode: 6 }),
+      );
+      answer([]);
+      await show.flush();
+      assert.equal(show.calls.at(-1)!.query.episode, 6);
+      show.calls.at(-1)!.resolve([row("six")]);
+      await show.flush();
+      assert.deepEqual(show.shown(), ["six"]);
+    } finally {
+      await show.dispose();
+    }
+  } finally {
+    foundTitle = null;
+    typedEpisode = {};
+    titleLookup = Promise.resolve([]);
+    addonList = Promise.resolve([]);
+  }
+});
+
+test("a press of the Search button counts for one search only", async () => {
+  const episode = (searchEpisode: number) => ({ ...playing, searchSeason: 1, searchEpisode });
+  contextStore.publishSubtitleContext(episode(5));
+  const show = { metaImdbId: "tt600", metaTitle: "Show", season: 1, episode: 5 };
+  const p = await panel(show);
+  const asked = (calls: Call[]) => calls.map((call) => call.opts.extra?.bypassCache);
+  try {
+    p.calls[0].resolve([row("a")]);
+    await p.flush();
+    await p.pressSearch();
+    p.calls[1].resolve([row("a")]);
+    await p.flush();
+    await React.act(async () => contextStore.publishSubtitleContext(episode(6)));
+    await p.flush();
+    assert.deepEqual(asked(p.calls.slice(0, 2)), [false, true]);
+    assert.deepEqual([...new Set(asked(p.calls.slice(2)))], [false]);
+  } finally {
+    await p.dispose();
+  }
+  let addonsIn: (addons: unknown[]) => void = () => {};
+  addonList = new Promise((resolve) => (addonsIn = resolve));
+  contextStore.publishSubtitleContext(playing);
+  const early = await panel();
+  try {
+    await early.pressSearch();
+    await early.searchFor("Different");
+    addonsIn([]);
+    await early.flush();
+    assert.deepEqual(asked(early.calls), [false]);
+  } finally {
+    addonList = Promise.resolve([]);
+    await early.dispose();
+  }
+});
+
+test("names of the title that arrive late refine the open list", async () => {
+  contextStore.publishSubtitleContext(playing);
+  const p = await panel();
+  try {
+    p.calls[0].resolve([row("a"), row("b")]);
+    await p.flush();
+    const named = { ...playing, otherTitles: ["Der Film"] };
+    await React.act(async () => contextStore.publishSubtitleContext(named));
+    await p.flush();
+    assert.deepEqual(p.shown(), ["a", "b"], "the rows stay while it asks again");
+    assert.deepEqual(p.calls[1].opts.streamHints?.otherTitles, ["Der Film"]);
+    p.calls[1].resolve([row("c")]);
+    await p.flush();
+    assert.deepEqual(p.shown().sort(), ["a", "b", "c"]);
+  } finally {
+    await p.dispose();
+  }
+});
+
+test("Enter searches by the file when the title is not known", async () => {
+  contextStore.publishSubtitleContext(hashed);
+  const p = await panel({ metaImdbId: "", metaTitle: "" });
+  try {
+    assert.equal(p.calls.length, 0);
+    await p.searchFor("");
+    assert.equal(p.calls.length, 1);
+    assert.equal(p.calls[0].query.videoHash, hashed.videoHash);
   } finally {
     await p.dispose();
   }

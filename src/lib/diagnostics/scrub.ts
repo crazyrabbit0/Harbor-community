@@ -256,10 +256,22 @@ export function sortSecrets(values: Iterable<string>): string[] {
     .sort((a, b) => b.length - a.length);
 }
 
-export function scrubText(text: string, secrets: readonly string[] = []): string {
+/** `ownNames` are hosts of the user's own servers. Their stand-ins still read as a host, so scheme and port stay. */
+export function scrubText(
+  text: string,
+  secrets: readonly string[] = [],
+  ownNames: readonly string[] = [],
+): string {
   let out = text;
-  for (const secret of secrets) {
-    if (secret) out = out.split(secret).join(REDACTED);
+  // Longest first, since a secret can hold a name and the other way round.
+  for (const value of [...secrets, ...ownNames].sort((a, b) => b.length - a.length)) {
+    if (!value) continue;
+    if (!ownNames.includes(value)) {
+      out = out.split(value).join(REDACTED);
+      continue;
+    }
+    const shown = PRIVATE_HOST.test(value) ? "own-server" : "own-server.invalid";
+    out = out.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), shown);
   }
   const { text: masked, kept } = maskUrls(out);
   out = masked;

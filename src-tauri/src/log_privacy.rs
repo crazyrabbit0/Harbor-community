@@ -199,6 +199,23 @@ fn scrub_url(raw: &str, r: &ScrubRules) -> String {
     format!("{}://{host}{port}{path}", url.scheme())
 }
 
+/// Takes out names that only the app knows to be private, such as the host of the user's own server.
+pub fn without_names(text: &str, names: &[String]) -> String {
+    let mut out = text.to_string();
+    for name in names.iter().filter(|name| !name.is_empty()) {
+        // The stand-ins still read as a host, so `scrub` keeps the scheme and the port.
+        let shown = if rules().private_host.is_match(name) {
+            "own-server"
+        } else {
+            "own-server.invalid"
+        };
+        if let Ok(name) = Regex::new(&format!("(?i){}", regex::escape(name))) {
+            out = name.replace_all(&out, shown).into_owned();
+        }
+    }
+    out
+}
+
 pub fn scrub(text: &str) -> String {
     let r = rules();
     let urls = r.network_url.replace_all(text, |c: &regex::Captures| {
@@ -335,6 +352,17 @@ pub fn start_log(path: &std::path::Path) -> std::io::Result<std::sync::mpsc::Syn
 #[cfg(test)]
 mod tests {
     use super::scrub;
+
+    #[test]
+    fn the_users_own_server_is_not_named() {
+        let names = ["media.example".to_string(), "my-nas".to_string(), String::new()];
+        let line = "Opening https://Media.example:11470/a then http://my-nas:81/b for media.example or my-nas";
+        assert_eq!(
+            scrub(&super::without_names(line, &names)),
+            "Opening https://own-server.invalid:11470/[REDACTED] then http://<local>:81/[REDACTED] for own-server.invalid or own-server"
+        );
+        assert_eq!(super::without_names(line, &[]), line);
+    }
 
     #[test]
     fn hides_torbox_and_other_provider_urls_without_changing_the_input() {

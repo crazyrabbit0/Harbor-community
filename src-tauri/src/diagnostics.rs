@@ -21,6 +21,7 @@ pub struct CollectInput {
     pub request_id: String,
     pub ticket: String,
     pub runtime_text: String,
+    pub hidden: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -119,9 +120,10 @@ fn add_member(
     zipw: &mut ZipWriter<std::fs::File>,
     name: &str,
     raw: &str,
+    hidden: &[String],
     opts: SimpleFileOptions,
 ) -> Result<(), String> {
-    let scrubbed = diagnostics_scrub(raw);
+    let scrubbed = diagnostics_scrub(&crate::log_privacy::without_names(raw, hidden));
     zipw.start_file(name, opts).map_err(|e| e.to_string())?;
     zipw.write_all(scrubbed.as_bytes())
         .map_err(|e| e.to_string())?;
@@ -156,11 +158,11 @@ pub async fn diagnostics_collect(
     let mut zipw = ZipWriter::new(file);
     let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
-    add_member(&mut zipw, "system-info.txt", &system_info, opts)?;
-    add_member(&mut zipw, "mpv.log", &mpv_text, opts)?;
-    add_member(&mut zipw, "render.txt", &render_note, opts)?;
-    add_member(&mut zipw, "runtime.txt", &runtime_text, opts)?;
-    add_member(&mut zipw, "app-crash.json", &panic_text, opts)?;
+    add_member(&mut zipw, "system-info.txt", &system_info, &input.hidden, opts)?;
+    add_member(&mut zipw, "mpv.log", &mpv_text, &input.hidden, opts)?;
+    add_member(&mut zipw, "render.txt", &render_note, &input.hidden, opts)?;
+    add_member(&mut zipw, "runtime.txt", &runtime_text, &input.hidden, opts)?;
+    add_member(&mut zipw, "app-crash.json", &panic_text, &input.hidden, opts)?;
     zipw.finish().map_err(|e| format!("finish bundle: {e}"))?;
 
     let bytes = std::fs::metadata(&temp_path)

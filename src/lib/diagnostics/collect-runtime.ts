@@ -92,6 +92,22 @@ function walkSecretEntry(node: unknown, out: Set<string>, pins: Set<string>): vo
   }
 }
 
+/** Names of the user's own streaming servers. A plain word such as `nas` is left out, since it can mean anything in a text. */
+export function ownServerNames(): string[] {
+  const names = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const raw = localStorage.getItem(localStorage.key(i) ?? "") ?? "";
+      for (const [, address] of raw.matchAll(/"remoteStreamServerUrl":"([^"\\]+)"/g)) {
+        const url = address.includes("://") ? address : `http://${address}`;
+        const hostname = URL.canParse(url) ? new URL(url).hostname : "";
+        if (!/^[\d.]*$|^\[|^[a-z]+$|\.localhost$/.test(hostname)) names.add(hostname);
+      }
+    }
+  } catch {}
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
 function walkForRedaction(
   node: unknown,
   redactKeyRe: RegExp,
@@ -110,7 +126,7 @@ export function scrubClient(
   text: string,
   secrets: readonly string[] = collectRedactionValues(),
 ): string {
-  return scrubText(text, secrets);
+  return scrubText(text, secrets, ownServerNames());
 }
 
 function serializeSupport(): string {

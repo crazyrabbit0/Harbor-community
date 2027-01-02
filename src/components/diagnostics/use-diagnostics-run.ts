@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { readFile } from "@tauri-apps/plugin-fs";
-import { collectRuntime } from "@/lib/diagnostics/collect-runtime";
+import { collectRuntime, ownServerNames } from "@/lib/diagnostics/collect-runtime";
 import { uploadDiagnosticsBundle } from "@/lib/social/diagnostics";
 import { DIAG_STEPS, type DiagError } from "./remote-support-progress";
 import type { CollectInput, CollectResult } from "@/lib/generated/diagnostics-ipc";
@@ -41,7 +41,8 @@ export function useDiagnosticsRun(requestId: string, ticket: string) {
     advance(0);
     try {
       const runtimeText = collectRuntime();
-      const input: CollectInput = { requestId, ticket, runtimeText };
+      const hidden = ownServerNames();
+      const input: CollectInput = { requestId, ticket, runtimeText, hidden };
       const collectP = invoke<CollectResult>("diagnostics_collect", { input });
       const step = reducedMotion ? 0 : STEP_ADVANCE_MS;
       for (let s = 0; s < BUNDLE_STAGE; s++) {

@@ -4039,7 +4039,7 @@ pub async fn mpv_set_geometry(
 }
 
 #[tauri::command]
-pub fn mpv_export_log(app: AppHandle) -> Result<String, String> {
+pub fn mpv_export_log(app: AppHandle, hidden: Vec<String>) -> Result<String, String> {
     use tauri::Manager;
     let src = app
         .path()
@@ -4052,7 +4052,8 @@ pub fn mpv_export_log(app: AppHandle) -> Result<String, String> {
     let dl = app.path().download_dir().map_err(|e| e.to_string())?;
     let dst = dl.join("harbor-mpv-log.txt");
     let raw = std::fs::read(&src).map_err(|e| format!("read: {}", e))?;
-    let scrubbed = crate::log_privacy::scrub(&String::from_utf8_lossy(&raw));
+    let text = crate::log_privacy::without_names(&String::from_utf8_lossy(&raw), &hidden);
+    let scrubbed = crate::log_privacy::scrub(&text);
     std::fs::write(&dst, scrubbed).map_err(|e| format!("write: {}", e))?;
     Ok(dst.to_string_lossy().into_owned())
 }

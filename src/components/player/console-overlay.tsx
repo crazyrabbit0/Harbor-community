@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { X, Trash2, Terminal, Search } from "lucide-react";
+import { ownServerNames } from "@/lib/diagnostics/collect-runtime";
 import { useT } from "@/lib/i18n";
 
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -43,7 +44,7 @@ export function ConsoleOverlay({ onClose }: { onClose: () => void }) {
     const readInitialLog = async () => {
       try {
         const content = usesAndroidMpv()
-          ? await invoke<string>("mpv_android_log")
+          ? await invoke<string>("mpv_android_log", { hidden: ownServerNames() })
           : await (async () => {
               const { appDataDir, join } = await import("@tauri-apps/api/path");
               const { readTextFile, exists } = await import("@tauri-apps/plugin-fs");

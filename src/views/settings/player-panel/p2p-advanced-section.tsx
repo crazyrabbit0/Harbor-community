@@ -20,7 +20,7 @@ import { useSettings } from "@/lib/settings";
 import { useT } from "@/lib/i18n";
 import { copyText } from "@/lib/clipboard-text";
 import { serverUrlForReport } from "@/lib/stremio-server";
-import { scrubText } from "@/lib/diagnostics/scrub";
+import { scrubClient } from "@/lib/diagnostics/collect-runtime";
 import {
   directTorrentEnabled,
   localTorrentAllowed,
@@ -309,7 +309,7 @@ export function P2PPowerToolsSection() {
       const status = await torrentEngineStatus().catch(() => null);
       const diag = {
         engine: status?.last_error
-          ? { ...status, last_error: scrubText(status.last_error) }
+          ? { ...status, last_error: scrubClient(status.last_error) }
           : status,
         directTorrentStream: settings.directTorrentStream,
         torrentsDisabled: settings.torrentsDisabled,

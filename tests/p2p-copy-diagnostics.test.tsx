@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
 import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import { createRoot } from "react-dom/client";
-import { scrubText } from "../src/lib/diagnostics/scrub.ts";
+import { scrubClient } from "../src/lib/diagnostics/collect-runtime.ts";
 import { serverUrlForReport } from "../src/lib/stremio-server.ts";
 
 const code = ts.transpileModule(
@@ -33,9 +33,12 @@ function fixture() {
   Object.assign(globalThis, {
     window: dom.window,
     document: dom.window.document,
-
     HTMLElement: dom.window.HTMLElement,
     IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: dom.window.localStorage,
+    configurable: true,
   });
   let copySucceeds = true;
   let statusFails = false;
@@ -85,7 +88,7 @@ function fixture() {
       torrentsDisabled: () => false,
     },
     "@/lib/stremio-server": { serverUrlForReport },
-    "@/lib/diagnostics/scrub": { scrubText },
+    "@/lib/diagnostics/collect-runtime": { scrubClient },
     "@/lib/clipboard-text": {
       copyText: async (text: string) => {
         copies.push(text);
@@ -154,6 +157,7 @@ function fixture() {
     },
     setServer(value: string) {
       remoteStreamServerUrl = value;
+      localStorage.setItem("harbor.settings", JSON.stringify({ remoteStreamServerUrl }));
     },
     button,
     async render() {
@@ -284,6 +288,11 @@ test("copied diagnostics keep the engine's error without addresses", async () =>
     await f.click("Copy diagnostics");
     const { last_error } = JSON.parse(f.copies[0]).engine;
     assert.equal(last_error, "could not reach http://<local>:11470/[REDACTED]");
+    f.setServer("https://media.family-name.example:11470");
+    f.setLastError("could not resolve media.family-name.example");
+    await f.render();
+    await f.click("Copied");
+    assert.doesNotMatch(f.copies[1], /family-name/);
   } finally {
     await f.dispose();
   }

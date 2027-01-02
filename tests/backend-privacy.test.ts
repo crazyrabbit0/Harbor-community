@@ -421,6 +421,113 @@ test("redaction values include every secret-store string, longest first", async 
   }
 });
 
+test("a report does not name the user's own streaming server", async () => {
+  const { scrubClient } = await import("../src/lib/diagnostics/collect-runtime");
+  const { scrubText } = await import("../src/lib/diagnostics/scrub");
+  const hidden = (url: string, text: string) => {
+    store.set("harbor.settings", JSON.stringify({ remoteStreamServerUrl: url }));
+    try {
+      return scrubClient(text);
+    } finally {
+      store.delete("harbor.settings");
+    }
+  };
+  for (const host of ["media.family-name.example", "ab.cd"])
+    for (const url of [`https://${host}:11470`, `${host}:11470`, `http://${host}/path`]) {
+      const text = `GET https://${host}:11470/stats failed, lookup of ${host} failed`;
+      const out = hidden(url, text);
+      const shown = "own-server.invalid";
+      assert.equal(out, `GET https://${shown}:11470/[REDACTED] failed, lookup of ${shown} failed`);
+      assert.ok(!hidden(url, text.toUpperCase()).toLowerCase().includes(host));
+      assert.ok(hidden("", text).includes(host), "another server stays readable");
+    }
+  const own = "http://localhost:11470 and harbor.localhost and 127.0.0.1 and nas";
+  for (const url of [
+    "localhost:11470",
+    "harbor.localhost:1",
+    "127.0.0.1:11470",
+    "nas:11470",
+    "x y",
+  ])
+    assert.equal(hidden(url, own), hidden("", own), url);
+  for (const host of ["media.home", "media.internal", "my-nas"])
+    assert.equal(
+      hidden(
+        `http://${host}:11470`,
+        `no answer from http://${host}:11470/stats as ${host} is unknown`,
+      ),
+      "no answer from http://<local>:11470/[REDACTED] as own-server is unknown",
+    );
+  store.set("harbor.settings", JSON.stringify({ remoteStreamServerUrl: "https://nas.example" }));
+  store.set("harbor.other", JSON.stringify({ remoteStreamServerUrl: "https://joes.nas.example" }));
+  try {
+    assert.equal(
+      scrubClient("joes.nas.example or nas.example"),
+      "own-server.invalid or own-server.invalid",
+    );
+  } finally {
+    store.delete("harbor.settings");
+    store.delete("harbor.other");
+  }
+  const secret = "media.family-name.example#tok99";
+  assert.equal(
+    scrubText(`x ${secret} y`, [secret], ["media.family-name.example"]),
+    "x [REDACTED] y",
+    "a name inside a secret does not leave the rest of it",
+  );
+  assert.equal(
+    scrubText("at joeshome1.example", ["joeshome1"], ["joeshome1.example"]),
+    "at own-server.invalid",
+    "nor does a secret inside a name",
+  );
+});
+
+test("the logs that only the native side reads do not name the user's own server either", async () => {
+  const { ownServerNames } = await import("../src/lib/diagnostics/collect-runtime");
+  const { hookHarness, flushPromises } = await import("./helpers/hook-harness");
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const saved = { remoteStreamServerUrl: "https://media.family-name.example:11470" };
+  store.set("harbor.settings", JSON.stringify(saved));
+  try {
+    assert.deepEqual(ownServerNames(), ["media.family-name.example"]);
+    const sent: unknown[] = [];
+    const run = hookHarness(
+      "src/components/diagnostics/use-diagnostics-run.ts",
+      "useDiagnosticsRun",
+      {
+        "@tauri-apps/api/core": {
+          invoke: async (_command: string, args: unknown) => {
+            sent.push(args);
+            return { tempPath: "x" };
+          },
+        },
+        "@tauri-apps/plugin-fs": { readFile: async () => new Uint8Array() },
+        "@/lib/diagnostics/collect-runtime": { collectRuntime: () => "", ownServerNames },
+        "@/lib/social/diagnostics": { uploadDiagnosticsBundle: async () => {} },
+        "./remote-support-progress": { DIAG_STEPS: [] },
+      },
+    );
+    run.render("1", "2");
+    await flushPromises();
+    assert.deepEqual((sent[0] as { input: { hidden: string[] } }).input.hidden, [
+      "media.family-name.example",
+    ]);
+  } finally {
+    store.delete("harbor.settings");
+  }
+  assert.deepEqual(ownServerNames(), []);
+  const callers: string[] = [];
+  for (const file of readdirSync("src", { recursive: true, encoding: "utf8" })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = readFileSync(`src/${file}`, "utf8");
+    for (const [, rest] of source.matchAll(/"mpv_(?:android|export)_log"([^;:]*[;:][^;]*)/g)) {
+      callers.push(file);
+      assert.ok(rest.startsWith(", { hidden: ownServerNames() })"), `${file}: ${rest}`);
+    }
+  }
+  assert.equal(callers.length, 3, callers.join());
+});
+
 test("redaction values include short and all-digit secrets", async () => {
   const { collectRedactionValues } = await import("../src/lib/diagnostics/collect-runtime");
   const secrets = {

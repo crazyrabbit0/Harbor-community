@@ -13,6 +13,7 @@ import {
   type Diagnostics,
   type Severity,
 } from "@/lib/bug-report";
+import { ownServerNames } from "@/lib/diagnostics/collect-runtime";
 import { useSettings } from "@/lib/settings";
 import { usePlaylists } from "@/lib/iptv/playlists-store";
 import { useT } from "@/lib/i18n";
@@ -358,14 +359,14 @@ function ExportLogButton() {
     setDetail(null);
     try {
       if (usesAndroidMpv()) {
-        const text = await invoke<string>("mpv_android_log");
+        const text = await invoke<string>("mpv_android_log", { hidden: ownServerNames() });
         if (!text) throw Error(t("No logs available"));
         await navigator.clipboard.writeText(text);
         setState("done");
         setDetail(t("Copied"));
         return;
       }
-      await invoke<string>("mpv_export_log");
+      await invoke<string>("mpv_export_log", { hidden: ownServerNames() });
       setState("done");
       setDetail(t("Saved to Downloads as harbor-mpv-log.txt. Attach it above."));
     } catch (e) {

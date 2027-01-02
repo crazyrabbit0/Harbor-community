@@ -472,11 +472,15 @@ pub(crate) mod phone_player {
     }
 
     #[tauri::command]
-    pub(crate) async fn mpv_android_log(player: State<'_, Player>) -> Result<String, String> {
+    pub(crate) async fn mpv_android_log(
+        player: State<'_, Player>,
+        hidden: Vec<String>,
+    ) -> Result<String, String> {
         let data = android_system(player, serde_json::json!({"action":"log"})).await?;
-        Ok(crate::log_privacy::scrub(
+        Ok(crate::log_privacy::scrub(&crate::log_privacy::without_names(
             data["text"].as_str().unwrap_or_default(),
-        ))
+            &hidden,
+        )))
     }
 
     #[tauri::command]
